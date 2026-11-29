@@ -1,6 +1,6 @@
 (function () {
-    if (window.customListCardV3) return;
-    window.customListCardV3 = true;
+    if (window.customListCardV4) return;
+    window.customListCardV4 = true;
 
     // --- 1. ВНЕДРЕНИЕ СТИЛЕЙ ---
     const style = document.createElement('style');
@@ -24,17 +24,17 @@
         
         /* --- НАШ ОВЕРЛЕЙ (Максимально по краям) --- */
         .card__custom-overlay{
-            position:absolute; left:0.15em; right:0.15em; bottom:0.15em;
-            padding:0.25em 0.3em 0.2em 0.3em; 
-            background:#3c3c3c; /* Темно-серый как в исходнике */
+            position:absolute; left:0.1em; right:0.1em; bottom:0.1em;
+            padding:0.25em 0.2em 0.2em 0.3em; 
+            background:#3c3c3c; /* Темно-серый */
             border-radius:0.4em;
             box-shadow:0 0.2em 0.4em rgba(0,0,0,0.5);
             z-index:1; pointer-events:none; display:flex; flex-direction:column;
         }
         
-        /* Заголовок (Тоньше) */
+        /* Заголовок (Толщина 550) */
         .card__custom-title{
-            font-size:1.35em; font-weight:500; line-height:1.15; color:#fff;
+            font-size:1.35em; font-weight:550; line-height:1.15; color:#fff;
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
             overflow: hidden; text-overflow: ellipsis; word-break: break-word;
             margin-bottom: 0.1em;
@@ -45,24 +45,25 @@
         /* Строка статуса */
         .card__status-row{display:flex; align-items:baseline; line-height:1; overflow:hidden; white-space:nowrap; min-width:0; margin-bottom:0.1em;}
         .card__status-row:empty{display:none}
-        .card__status-row .card__status{position:static!important;background:none!important;padding:0!important;font-size:0.95em!important;display:flex!important;align-items:baseline!important;color:#fff; margin:0;}
-        .card__status-row .card__status .tvs-text{color:#fff; font-weight:500;}
+        .card__status-row .card__status{position:static!important;background:none!important;padding:0!important;font-size:0.95em!important;display:flex!important;align-items:baseline!important;color:#fff !important; margin:0;}
+        .card__status-row .card__status *{color:#fff !important;} /* Жестко белый для всех вложенных */
         
         /* Нижняя строка */
         .card__badge{display:flex; flex-wrap:nowrap; align-items:center; line-height:1; width:100%; overflow:hidden; margin-top: 0.1em;}
         
         /* Левая часть (Год Жанр) - СЕРЫЙ */
-        .card__badge-year{font-size:0.95em; color:#aaa; flex-shrink:0;}
+        .card__badge-year{font-size:0.95em; color:#aaa !important; flex-shrink:0;}
         .card__badge-genre, .card__badge .card__type{
             flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; 
-            color:#aaa; line-height:1; font-size:0.95em; margin-left: 0.4em;
+            color:#aaa !important; line-height:1; font-size:0.95em; margin-left: 0.4em;
         }
+        .card__badge-genre *, .card__badge .card__type *{ color:#aaa !important; } /* Жестко серый */
         .card__badge .card__type{position:static!important;background:none!important;padding:0!important;}
         
         /* Правая часть (Качество Рейтинг) - БЕЛЫЙ */
         .card__badge-right{display:flex; align-items:center; flex-shrink:0; margin-left:auto; gap: 0.4em;}
         
-        /* Убрали бейджи (фон, рамки) */
+        /* Без бейджей, просто белый текст */
         .card__badge-right .card__quality{
             position:static!important; padding:0!important; background:none!important;
             color:#fff !important; font-size:1em !important; font-weight:500 !important;
@@ -73,6 +74,7 @@
             color:#fff !important; font-size:1em !important; font-weight:500 !important;
             line-height: 1 !important; border: none !important;
         }
+        .card__badge-right .card__quality *, .card__badge-right .card__vote * { color:#fff !important; }
         
         /* Скрываем оригинальные элементы */
         .card__status, .card__type, .card__quality, .card__vote{ visibility:hidden!important; }
@@ -113,12 +115,12 @@
         relocateExisting(view, statusRow, badge, badgeRight);
         
         let observer = new MutationObserver(() => {
-            if (relocateExisting(view, statusRow, badge, badgeRight)) {
-                observer.disconnect(); 
-            }
+            relocateExisting(view, statusRow, badge, badgeRight);
         });
         observer.observe(view, { childList: true, subtree: true });
-        setTimeout(() => observer.disconnect(), 3000);
+        
+        // Увеличили таймер до 10 секунд. Это решит проблему с пропажей 4K и статусов.
+        setTimeout(() => observer.disconnect(), 10000);
     }
 
     // --- 4. ОБРАБОТКА КАРТОЧКИ ---
