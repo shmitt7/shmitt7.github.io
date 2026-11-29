@@ -1,63 +1,111 @@
 (function () {
-    if (window.customListCard) return;
-    window.customListCard = true;
+    // Защита от повторного запуска
+    if (window.customListCardV2) return;
+    window.customListCardV2 = true;
 
-    // 1. Внедряем CSS
+    // --- 1. ВНЕДРЕНИЕ СТИЛЕЙ ---
     const style = document.createElement('style');
     style.textContent = `
+        /* Базовые настройки карточки */
         .card[data-list-card]{height:auto!important}
-        .card[data-list-card] .card__view{margin-bottom:0!important; position: relative;}
+        .card[data-list-card] .card__view{margin-bottom:0!important; position: relative; background:#1a1a1a; overflow: hidden; border-radius: 0.5em;}
+        
+        /* Скрываем стандартные элементы, которые мы заменим или перенесем */
         .card[data-list-card] .card__title,
         .card[data-list-card] .card__age,
         .card[data-list-card] .card__promo,
         .card[data-list-card] .card-watched,
         .card[data-list-card] .card__marker { display:none!important; }
         
-        .card__view{background:#1a1a1a}
-        .card__icons{top:0.5em!important;left:auto!important;right:0.5em!important;justify-content:flex-end!important}
+        /* Иконки (закладка, глаз) */
+        .card__icons{top:0.5em!important;left:auto!important;right:0.5em!important;justify-content:flex-end!important; z-index: 2;}
         .card__icons-inner{background:none!important;border-radius:0!important;flex-direction:column!important}
         .card__icons-inner>.card__icon{margin-bottom:0.2em}
         .card__icon{filter:drop-shadow(0 1px 4px rgba(0,0,0,1)) drop-shadow(0 0 8px rgba(0,0,0,0.9))!important}
         
-        /* Наш оверлей */
+        /* --- НАШ ОВЕРЛЕЙ --- */
         .card__custom-overlay{
-            position:absolute; left:0.2em; right:0.2em; bottom:0.2em;
-            padding:0.4em 0.5em 0.3em 0.5em; background:rgba(40, 40, 40, 0.95); /* Чуть темнее и прозрачнее */
-            border-radius:0.8em;
-            box-shadow:0 0.3em 0.6em rgba(0,0,0,0.55), 0 0.05em 0.15em rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.08);
-            z-index:1; pointer-events:none; display:flex; flex-direction:column; gap: 0.15em;
-            backdrop-filter: blur(4px); /* Легкое размытие фона, если поддерживается */
+            position:absolute; left:0.3em; right:0.3em; bottom:0.3em;
+            padding:0.5em 0.6em 0.4em 0.6em; 
+            background:rgba(20, 20, 20, 0.85); /* Темный полупрозрачный фон */
+            backdrop-filter: blur(8px); /* Размытие фона (если поддерживается ТВ) */
+            -webkit-backdrop-filter: blur(8px);
+            border-radius:0.7em;
+            box-shadow:0 0.3em 0.6em rgba(0,0,0,0.6), 0 0.05em 0.15em rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.1);
+            z-index:1; pointer-events:none; display:flex; flex-direction:column; gap: 0.25em;
+            transition: transform 0.2s ease, opacity 0.2s ease;
         }
         
-        /* Обрезка текста теперь через CSS (в разы быстрее JS) */
+        /* Заголовок (Обрезка 2 строки) */
         .card__custom-title{
-            font-size:1.3em; font-weight:600; line-height:1.15; color:#fff;
+            font-size:1.35em; font-weight:700; line-height:1.15; color:#fff;
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
             overflow: hidden; text-overflow: ellipsis; word-break: break-word;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+            letter-spacing: -0.02em;
         }
-        .card--wide .card__custom-title{ font-size:1.1em; -webkit-line-clamp: 1; }
+        .card--wide .card__custom-title{ font-size:1.15em; -webkit-line-clamp: 1; }
+        .card__custom-title:empty { display: none; }
         
+        /* Строка статуса (например, "Идет 2 сезон") */
         .card__status-row{display:flex; align-items:baseline; line-height:1; overflow:hidden; white-space:nowrap; min-width:0}
         .card__status-row:empty{display:none}
-        .card__status-row .card__status{position:static!important;background:none!important;padding:0!important;font-size:0.9em!important;display:flex!important;align-items:baseline!important;color:#bbb; margin:0;}
+        .card__status-row .card__status{position:static!important;background:none!important;padding:0!important;font-size:0.85em!important;display:flex!important;align-items:baseline!important;color:#bbb; margin:0;}
         .card__status-row .card__status .tvs-text{color:#bbb;}
         
-        .card__badge{display:flex; flex-wrap:nowrap; align-items:center; line-height:1; width:100%; overflow:hidden; margin-top: auto;}
-        .card__badge-year{font-size:0.9em; color:#999; flex-shrink:0;}
-        .card__badge-genre, .card__badge .card__type{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-left:0.4em; color:#999; line-height:1; font-size:0.9em;}
-        .card__badge .card__type{position:static!important;background:none!important;padding:0!important;color:#999!important;}
+        /* Нижняя строка с годом, жанром и рейтингом */
+        .card__badge{display:flex; flex-wrap:nowrap; align-items:center; line-height:1; width:100%; overflow:hidden; margin-top: 0.1em;}
         
+        /* Год */
+        .card__badge-year{font-size:0.9em; color:#b3b3b3; flex-shrink:0; font-weight:500;}
+        /* Точка-разделитель после года */
+        .card__badge-year:not(:last-child)::after { content: '•'; margin: 0 0.4em; color: #666; font-size: 1.2em; vertical-align: middle; }
+        
+        /* Жанр */
+        .card__badge-genre, .card__badge .card__type{
+            flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; 
+            color:#b3b3b3; line-height:1; font-size:0.9em; font-weight:500;
+        }
+        .card__badge .card__type{position:static!important;background:none!important;padding:0!important;}
+        
+        /* Правый блок (Качество + Рейтинг) */
         .card__badge-right{display:flex; align-items:center; flex-shrink:0; margin-left:auto; gap: 0.4em;}
-        .card__badge-right .card__quality{position:static!important;padding:0!important;background:none!important;color:#fff!important;font-size:1em!important;line-height:1!important;font-weight:600;}
-        .card__badge-right .card__vote{position:static!important;background:none!important;color:#fff!important;font-size:1em!important;line-height:1!important;font-weight:600;padding:0!important;}
-        .card__badge-right .card__vote::after { content: '★'; color: #f5c518; margin-left: 0.2em; font-size: 0.9em; } /* Добавляем звездочку рейтинга */
         
+        /* Бейдж качества (4K, HD) - "Пилюля" */
+        .card__badge-right .card__quality{
+            position:static!important; padding: 2px 6px !important; background: rgba(255,255,255,0.15) !important; 
+            color:#fff !important; font-size:0.75em !important; font-weight:700 !important;
+            border-radius: 4px !important; text-transform: uppercase; line-height: 1 !important;
+            letter-spacing: 0.5px;
+        }
+        
+        /* Бейдж рейтинга - "Пилюля" */
+        .card__badge-right .card__vote{
+            position:static!important; padding: 3px 6px !important; background: rgba(255,255,255,0.1) !important; 
+            color:#fff !important; font-size:0.85em !important; font-weight:700 !important;
+            border-radius: 4px !important; line-height: 1 !important;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        /* Звездочка для рейтинга */
+        .card__badge-right .card__vote::after { content: '★'; color: #f5c518; margin-left: 0.3em; font-size: 0.9em; }
+        
+        /* Динамические цвета рейтинга (добавляются через JS) */
+        .vote-good { color: #4CAF50 !important; } /* Зеленый */
+        .vote-avg { color: #FFC107 !important; }  /* Желтый */
+        .vote-bad { color: #F44336 !important; }  /* Красный */
+        
+        /* Скрываем оригинальные элементы, оставляем только те, что перенесли */
         .card__status, .card__type, .card__quality, .card__vote{ visibility:hidden!important; }
-        .card__status-row .card__status, .card__badge .card__type, .card__badge-right .card__quality, .card__badge-right .card__vote{ visibility:visible!important; }
+        .card__status-row .card__status, 
+        .card__badge .card__type, 
+        .card__badge-right .card__quality, 
+        .card__badge-right .card__vote{ visibility:visible!important; }
     `;
     document.head.appendChild(style);
 
-    // Функция перемещения элементов Лампи в наш оверлей
+
+    // --- 2. ЛОГИКА ПЕРЕНОСА ЭЛЕМЕНТОВ ---
     function relocateExisting(view, statusRow, badge, badgeRight) {
         let movedAll = true;
         const status = view.querySelector('.card__status');
@@ -65,61 +113,85 @@
         const quality = view.querySelector('.card__quality');
         const vote = view.querySelector('.card__vote');
 
+        // Переносим статус (сериалы)
         if (status && status.parentNode !== statusRow) statusRow.appendChild(status);
+        
+        // Переносим жанр
         if (type && type.parentNode !== badge) badge.insertBefore(type, badgeRight);
         
+        // Переносим качество (4K, HD)
         if (quality && (quality.parentNode !== badgeRight || quality.nextSibling !== vote)) {
             badgeRight.insertBefore(quality, vote && vote.parentNode === badgeRight ? vote : null);
         }
-        if (vote && vote.parentNode !== badgeRight) badgeRight.appendChild(vote);
+        
+        // Переносим рейтинг и красим его
+        if (vote) {
+            if (vote.parentNode !== badgeRight) {
+                badgeRight.appendChild(vote);
+            }
+            // Парсим рейтинг и красим (делаем 1 раз)
+            if (!vote.dataset.colored) {
+                const ratingText = vote.textContent.replace(/[^\d.,]/g, '').replace(',', '.');
+                const rating = parseFloat(ratingText);
+                if (!isNaN(rating)) {
+                    vote.classList.remove('vote-good', 'vote-avg', 'vote-bad');
+                    if (rating >= 7.5) {
+                        vote.classList.add('vote-good');
+                    } else if (rating >= 6.0 && rating < 7.5) {
+                        vote.classList.add('vote-avg');
+                    } else if (rating > 0 && rating < 6.0) {
+                        vote.classList.add('vote-bad');
+                    }
+                }
+                vote.dataset.colored = "true";
+            }
+        }
 
-        // Проверяем, все ли элементы на месте (чтобы отключить обсервер)
-        if ((status && status.parentNode !== statusRow) || 
-            (vote && vote.parentNode !== badgeRight)) {
+        if ((status && status.parentNode !== statusRow) || (vote && vote.parentNode !== badgeRight)) {
             movedAll = false;
         }
         return movedAll;
     }
 
-    // Наблюдатель за внутренностями карточки (отключается, как только всё нашел)
+    // --- 3. НАБЛЮДАТЕЛЬ ЗА КАРТОЧКОЙ (Ждет, пока Лампа прогрузит данные) ---
     function watchOverlayInjects(view, statusRow, badge, badgeRight) {
         relocateExisting(view, statusRow, badge, badgeRight);
         
         let observer = new MutationObserver(() => {
             if (relocateExisting(view, statusRow, badge, badgeRight)) {
-                observer.disconnect(); // Отключаемся, как только перенесли всё нужное
+                observer.disconnect(); // Отключаем, как только всё перенесли
             }
         });
         observer.observe(view, { childList: true, subtree: true });
 
-        // Страховка: отключаем через 3 секунды, если Лампа долго грузит данные
+        // Страховка: принудительно отключаем через 3 секунды, чтобы не грузить память
         setTimeout(() => observer.disconnect(), 3000);
     }
 
+    // --- 4. ОСНОВНАЯ ФУНКЦИЯ ОБРАБОТКИ КАРТОЧКИ ---
     function processCard(card) {
         const view = card.querySelector('.card__view');
         if (!view || view.querySelector('.card__custom-overlay')) return;
 
         const data = card.card_data || {};
         
-        // 1. Создаем оверлей
+        // Создаем оверлей
         const overlay = document.createElement('div');
         overlay.className = 'card__custom-overlay';
 
-        // 2. Заголовок
+        // 1. Заголовок
         const titleEl = document.createElement('div');
         titleEl.className = 'card__custom-title';
         const title = data.title || data.name || (card.querySelector('.card__title')?.textContent) || '';
         titleEl.textContent = title;
-        if (!title) titleEl.style.display = 'none';
         overlay.appendChild(titleEl);
 
-        // 3. Статус
+        // 2. Строка статуса
         const statusRow = document.createElement('div');
         statusRow.className = 'card__status-row';
         overlay.appendChild(statusRow);
 
-        // 4. Бейджи (Год, Жанр, Рейтинг)
+        // 3. Нижняя строка (Год, Жанр, Рейтинг)
         const badge = document.createElement('div');
         badge.className = 'card__badge';
         
@@ -140,11 +212,11 @@
 
         view.appendChild(overlay);
 
-        // 5. Переносим нативные элементы Лампи в наш оверлей
+        // Запускаем наблюдение
         watchOverlayInjects(view, statusRow, badge, badgeRight);
     }
 
-    // Оптимизированный батчинг (пакетная обработка)
+    // --- 5. ОПТИМИЗИРОВАННЫЙ БАТЧИНГ (Обработка пачками) ---
     let pendingCards = [];
     let pendingTimer = null;
 
@@ -162,10 +234,12 @@
         card.dataset.listCard = '1';
         pendingCards.push(card);
         if (!pendingTimer) {
-            pendingTimer = setTimeout(processBatch, 50); // 50мс - безопасная задержка для ТВ
+            // 50мс - безопасная задержка, чтобы не фризить слабые ТВ-приставки
+            pendingTimer = setTimeout(processBatch, 50);
         }
     }
 
+    // --- 6. ОТСЛЕЖИВАНИЕ ДИНАМИЧЕСКИХ ИЗМЕНЕНИЙ DOM ---
     const mutationObserver = new MutationObserver((mutations) => {
         for (let i = 0; i < mutations.length; i++) {
             const addedNodes = mutations[i].addedNodes;
@@ -180,9 +254,11 @@
         }
     });
 
+    // Запуск
     mutationObserver.observe(document.body, { childList: true, subtree: true });
     document.querySelectorAll('.card').forEach(observe);
 
+    // --- 7. СИНХРОНИЗАЦИЯ С СОБЫТИЯМИ LAMPA ---
     Lampa.Listener.follow('app', (e) => {
         if (e.type === 'ready') {
             document.querySelectorAll('.card').forEach(observe);
