@@ -39,6 +39,20 @@
     var activeChildObservers = [];  
     var pendingCards = [];  
     var pendingTimer = null;  
+    function fillClampedTitle(el, text) {  
+        el.textContent = text;  
+        var lineHeight = parseFloat(getComputedStyle(el).lineHeight) || el.scrollHeight;  
+        var maxHeight = lineHeight * 2 + 2;  
+        if (el.scrollHeight <= maxHeight) return;  
+        var lo = 1, hi = text.length, best = 1;  
+        while (lo <= hi) {  
+            var mid = (lo + hi) >> 1;  
+            el.textContent = text.slice(0, mid).replace(/\s+$/, '') + '...';  
+            if (el.scrollHeight <= maxHeight) { best = mid; lo = mid + 1; }  
+            else hi = mid - 1;  
+        }  
+        el.textContent = text.slice(0, best).replace(/\s+$/, '') + '...';  
+    }  
     function relocateExisting(card, statusRow, badge, badgeRight) {  
         var status = card.querySelector('.card__status');  
         var type = card.querySelector('.card__type');  
@@ -113,7 +127,7 @@
         overlay.appendChild(badge);  
         view.appendChild(overlay);  
         var title = getTitle(card);  
-        if (title) overlayTitle.textContent = title;  
+        if (title) fillClampedTitle(overlayTitle, title);  
         else overlayTitle.style.display = 'none';  
         watchOverlayInjects(card, statusRow, badge, badgeRight);  
     }  
