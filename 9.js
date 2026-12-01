@@ -1,6 +1,7 @@
 (function () {  
     if (window.listCard) return;  
     window.listCard = true;  
+    
     document.head.insertAdjacentHTML('beforeend', '<style>' +  
         '.card[data-list-card]{height:auto!important}' +  
         '.card[data-list-card] .card__view{margin-bottom:0!important}' +  
@@ -9,7 +10,8 @@
         '.card[data-list-card] .card__promo{display:none!important}' +  
         '.card[data-list-card] .card-watched{display:none!important}' +  
         '.card[data-list-card] .card__marker{display:none!important}' +  
-        '.card__view{background:#1a1a1a;border-radius:1em}' +  
+        /* Убран лишний background, оставлены только нужные скругления */
+        '.card__view{border-radius:1em;overflow:hidden}' +  
         '.card__icons{top:0.5em!important;left:auto!important;right:0.5em!important;justify-content:flex-end!important}' +  
         '.card__icons-inner{background:none!important;border-radius:0!important;flex-direction:column!important}' +  
         '.card__icons-inner>.card__icon{margin-bottom:0.2em}' +  
@@ -35,57 +37,58 @@
         '.card__status,.card__type,.card__quality,.card__vote{visibility:hidden!important}' +  
         '.card__status-row .card__status,.card__badge .card__type,.card__badge-right .card__quality,.card__badge-right .card__vote{visibility:visible!important}' +  
     '</style>');  
-    var WATCH_TIMEOUT = 8000;  
+    
+    var WATCH_TIMEOUT = 10000;  
     var activeChildObservers = [];  
     var pendingCards = [];  
     var pendingTimer = null;  
-    function fillClampedTitle(el, text) {  
-        el.textContent = text;  
-        var lineHeight = parseFloat(getComputedStyle(el).lineHeight) || el.scrollHeight;  
-        var maxHeight = lineHeight * 2 + 2;  
-        if (el.scrollHeight <= maxHeight) return;  
-        var lo = 1, hi = text.length, best = 1;  
-        while (lo <= hi) {  
-            var mid = (lo + hi) >> 1;  
-            el.textContent = text.slice(0, mid).replace(/\s+$/, '') + '...';  
-            if (el.scrollHeight <= maxHeight) { best = mid; lo = mid + 1; }  
-            else hi = mid - 1;  
-        }  
-        el.textContent = text.slice(0, best).replace(/\s+$/, '') + '...';  
-    }  
-    function relocateExisting(card, statusRow, badge, badgeRight) {  
-        var status = card.querySelector('.card__status');  
-        var type = card.querySelector('.card__type');  
-        var quality = card.querySelector('.card__quality');  
-        var vote = card.querySelector('.card__vote');  
+    
+    function relocateExisting(view, statusRow, badge, badgeRight) {  
+        var status = view.querySelector('.card__status');  
+        var type = view.querySelector('.card__type');  
+        var quality = view.querySelector('.card__quality');  
+        var vote = view.querySelector('.card__vote');  
+        
         if (status && status.parentNode !== statusRow) statusRow.appendChild(status);  
         if (type && type.parentNode !== badge) badge.insertBefore(type, badgeRight);  
         if (quality && (quality.parentNode !== badgeRight || quality.nextSibling !== vote)) {  
             badgeRight.insertBefore(quality, vote && vote.parentNode === badgeRight ? vote : null);  
         }  
         if (vote && vote.parentNode !== badgeRight) badgeRight.appendChild(vote);  
+        
+        // Возвращаем true, если все важные элементы найдены (для досрочного отключения)
+        return (status && status.parentNode === statusRow) && 
+               (vote && vote.parentNode === badgeRight);
     }  
-    function watchOverlayInjects(card, statusRow, badge, badgeRight) {  
-        relocateExisting(card, statusRow, badge, badgeRight);  
+    
+    function watchOverlayInjects(view, statusRow, badge, badgeRight) {  
         var watchTimer;  
         var childObserver = new MutationObserver(function () {  
-            relocateExisting(card, statusRow, badge, badgeRight);  
+            // Если все элементы на месте - отключаем обсервер и таймер (экономия RAM)
+            if (relocateExisting(view, statusRow, badge, badgeRight)) {  
+                clearTimeout(watchTimer);  
+                childObserver.disconnect();  
+                var idx = activeChildObservers.indexOf(childObserver);  
+                if (idx !== -1) activeChildObservers.splice(idx, 1);  
+            }  
         });  
-        function stopWatching() {  
-            clearTimeout(watchTimer);  
+        
+        watchTimer = setTimeout(function() {  
             childObserver.disconnect();  
             var idx = activeChildObservers.indexOf(childObserver);  
             if (idx !== -1) activeChildObservers.splice(idx, 1);  
-        }  
-        watchTimer = setTimeout(stopWatching, WATCH_TIMEOUT);  
-        childObserver.observe(card, { childList: true, subtree: true });  
+        }, WATCH_TIMEOUT);  
+        
+        childObserver.observe(view, { childList: true, subtree: true });  
         activeChildObservers.push(childObserver);  
     }  
+    
     function getTitle(card) {  
         var data = card.card_data || {};  
         var titleEl = card.querySelector('.card__title');  
         return data.title || data.name || (titleEl ? titleEl.textContent : '') || '';  
     }  
+    
     function getYear(card) {  
         var data = card.card_data || {};  
         var year = ((data.release_date || data.first_air_date || data.release_year || '') + '').slice(0, 4);  
@@ -95,15 +98,13 @@
         }  
         return year;  
     }  
+    
     function processCard(card) {  
         var view = card.querySelector('.card__view');  
         if (!view || view.querySelector('.card__overlay')) return;  
-        var icons = card.querySelector('.card__icons');  
-        if (icons) {  
-            icons.style.cssText = 'top:0.5em;left:auto;right:0.5em;justify-content:flex-end;';  
-            var iconsInner = icons.querySelector('.card__icons-inner');  
-            if (iconsInner) iconsInner.style.cssText = 'background:none;border-radius:0;flex-direction:column;';  
-        }  
+        
+        // УДАЛЕН БЛОК С ИЗМЕНЕНИЕМ СТИЛЕЙ ИКОНОК (он дублировал CSS)
+        
         var overlay = document.createElement('div');  
         overlay.className = 'card__overlay';  
         var overlayTitle = document.createElement('div');  
@@ -126,11 +127,14 @@
         badge.appendChild(badgeRight);  
         overlay.appendChild(badge);  
         view.appendChild(overlay);  
+        
         var title = getTitle(card);  
-        if (title) fillClampedTitle(overlayTitle, title);  
+        if (title) overlayTitle.textContent = title;  
         else overlayTitle.style.display = 'none';  
-        watchOverlayInjects(card, statusRow, badge, badgeRight);  
+        
+        watchOverlayInjects(view, statusRow, badge, badgeRight);  
     }  
+    
     function observe(card) {  
         if (card.dataset.listCard) return;  
         card.dataset.listCard = '1';  
@@ -144,6 +148,7 @@
             }, 30);  
         }  
     }  
+    
     var mutationObserver = new MutationObserver(function (mutations) {  
         for (var i = 0; i < mutations.length; i++) {  
             var addedNodes = mutations[i].addedNodes;  
@@ -157,6 +162,7 @@
     });  
     mutationObserver.observe(document.body, { childList: true, subtree: true });  
     [].forEach.call(document.querySelectorAll('.card'), observe);  
+    
     Lampa.Listener.follow('app', function (e) {  
         if (e.type === 'ready') [].forEach.call(document.querySelectorAll('.card'), observe);  
         if (e.type === 'destroy') {  
