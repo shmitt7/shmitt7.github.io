@@ -1,299 +1,803 @@
-(function () {  
-    if (window.fullCardMobile) return;  
-    window.fullCardMobile = true;  
-    var imgCache = {};  
-    var network = new Lampa.Reguest();  
-    var FORMAT_PATTERNS = [': ', ' - ', ' \u2013', ' \u2014'];  
-    function formatTitle(text) {  
-        if (!text || text.length <= 30) return null;  
-        for (var i = 0; i < FORMAT_PATTERNS.length; i++) {  
-            var sep = FORMAT_PATTERNS[i];  
-            var idx = text.indexOf(sep);  
-            if (idx > 2 && idx + sep.length < text.length - 2) {  
-                var part2 = text.slice(idx + sep.length);  
-                if (part2.length >= 3) return [text.slice(0, idx), part2];  
-            }  
-        }  
-        return null;  
-    }  
-    function getGenreLabels(movie, max) {  
-        var result = [];  
-        (movie.genres || []).forEach(function (genre) {  
-            if (!genre || result.length >= (max || 2)) return;  
-            var name = Lampa.Utils.capitalizeFirstLetter(typeof genre === 'object' ? genre.name : genre);  
-            if (name && result.indexOf(name) === -1) result.push(name);  
-        });  
-        return result;  
-    }  
-    function tvStatusLabel(status) {  
-        return Lampa.Lang.translate('tv_status_' + status.toLowerCase().replace(/ /g, '_'));  
-    }  
-    function formatRuntime(minutesTotal) {  
-        if (!minutesTotal || minutesTotal <= 0) return '';  
-        var hours = Math.floor(minutesTotal / 60);  
-        return (hours > 0 ? hours + '\u0447 ' : '') + (minutesTotal % 60) + '\u043C';  
-    }  
-    function formatBudget(budget) {  
-        if (!budget || budget <= 0) return '';  
-        if (budget >= 1000000000) return Math.round(budget / 100000000) / 10 + ' \u043C\u043B\u0440\u0434 $';  
-        if (budget >= 1000000) return Math.round(budget / 1000000) + ' \u043C\u043B\u043D $';  
-        return Math.round(budget / 1000) + ' \u0442\u044B\u0441 $';  
-    }  
-    function buildReactionsEl(reactionsData) {  
-        if (!Lampa.Storage.field('card_interfice_reactions') || (window.lampa_settings && window.lampa_settings.disable_features && window.lampa_settings.disable_features.reactions)) return null;  
-        if (!reactionsData || !reactionsData.result || !reactionsData.result.length) return null;  
-        var map = {};  
-        reactionsData.result.forEach(function (reaction) { map[reaction.type] = reaction.counter || 0; });  
-        var think = map.think || 0;  
-        var pos = (map.fire || 0) + (map.nice || 0) + Math.floor(think / 2);  
-        var neg = (map.bore || 0) + (map.shit || 0) + Math.ceil(think / 2);  
-        if (!pos && !neg) return null;  
-        var base = Lampa.Utils.protocol() + Lampa.Manifest.cub_domain + '/img/reactions/';  
-        var el = $('<span class="fcm-badge fcm-reactions-badge"></span>');  
-        el.html('<span style="display:inline-flex;align-items:center;' + (pos > neg ? 'color:#6fcf6f' : 'color:#fff') + '"><img class="fcm-react-icon" src="' + base + 'fire.svg" style="margin-right:0.2em">' + Lampa.Utils.bigNumberToShort(pos) + '</span><span style="color:#fff;margin:0 0.3em">\u2022</span><span style="display:inline-flex;align-items:center;' + (neg > pos ? 'color:#e05555' : 'color:#fff') + '"><img class="fcm-react-icon" src="' + base + 'shit.svg" style="margin-right:0.2em">' + Lampa.Utils.bigNumberToShort(neg) + '</span>');  
-        return el;  
-    }  
-    function pickPoster(posters) {  
-        var textless = (posters || []).filter(function (p) {  
-            return p.file_path && p.file_path.slice(-4) !== '.svg' && p.iso_639_1 === null;  
-        }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
-        return textless.length ? Lampa.TMDB.image('t/p/original' + textless[0].file_path) : null;  
-    }  
-    function pickLogo(logos) {  
-        var ru = (logos || []).filter(function (l) {  
-            return l.file_path && l.file_path.slice(-4) !== '.svg' && l.iso_639_1 === 'ru';  
-        }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
-        return ru.length ? Lampa.TMDB.image('t/p/original' + ru[0].file_path) : null;  
-    }  
-    var styleEl = null;  
-    function applyThemeStyle(gradientPercent) {  
-        var computed = getComputedStyle(document.body).backgroundColor;  
-        var match = computed && computed.match(/(\d+),\s*(\d+),\s*(\d+)/);  
-        var baseRgb = match ? match[1] + ',' + match[2] + ',' + match[3] : (Lampa.Storage.field('black_style') ? '0,0,0' : '29,31,32');  
-        var gp = gradientPercent || 32;  
-        if (!styleEl) {  
-            styleEl = document.createElement('style');  
-            document.head.appendChild(styleEl);  
-        }  
-        styleEl.textContent = 'body.fcm--open .full-start-new__poster{position:relative!important;overflow:hidden!important;padding-bottom:150%!important;background:transparent!important;}' +  
-            'body.fcm--open .full-start-new__img{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:cover!important;}' +  
-            'body.fcm--open .full--poster.fcm-loading{opacity:0!important;}' +  
-            'body.fcm--open .full-start-new__poster::after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;height:' + gp + '%!important;background:linear-gradient(to bottom,rgba(' + baseRgb + ',0) 0%,rgba(' + baseRgb + ',1) 100%)!important;pointer-events:none!important;z-index:1!important;}' +  
-            'body.fcm--open .full-start-new__right{position:relative!important;z-index:2!important;border-radius:0!important;background:transparent!important;padding-top:0.6em!important;display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;}' +  
-            'body.fcm--open .full-start-new__right>*:not(.fcm-row):not(.full-start-new__buttons){display:none!important;}' +  
-            '.fcm-row{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.35em;}' +  
-            '.fcm-row:empty{display:none;}' +  
-            '.fcm-row--title{margin-bottom:.15em;}' +  
-            '.fcm-title-text{font-size:2em;font-weight:600;line-height:1.15;text-shadow:0 2px 10px rgba(0,0,0,.9);}' +  
-            '.fcm-logo{max-width:16em;max-height:4.5em;object-fit:contain;}' +  
-            '.fcm-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
-            '.fcm-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;font-size:1.05em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
-            '.fcm-row--next-episode .fcm-badge{max-width:92%;white-space:normal;text-align:center;}' +  
-            '.fcm-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
-            'body.fcm--open .full-start-new__buttons{margin-top:.6em!important;order:99!important;}';  
-    }  
-    function init() {  
-        if (Lampa.Platform.screen('tv')) return;  
-        window.lampa_settings = window.lampa_settings || {};  
-        window.lampa_settings.blur_poster = false;  
-        applyThemeStyle(32);  
-        Lampa.Storage.listener.follow('change', function (event) {  
-            if (event.name === 'black_style' || event.name === 'cub_theme') applyThemeStyle(32);  
-        });  
-        var currentToken = null;  
-        Lampa.Listener.follow('full', function (e) {  
-            if (e.type !== 'complite') return;  
-            var fullComp = e.link;  
-            var token = currentToken = {};  
-            $('body').addClass('fcm--open');  
-            setTimeout(function () {  
-                if (currentToken !== token) return;  
-                var render = fullComp.render ? fullComp.render() : fullComp.activity.render();  
-                var right = render.find('.full-start-new__right');  
-                if (!right.length) return;  
-                var movie = (e.data && e.data.movie) || {};  
-                var isTv = !!movie.name;  
-                var posterImg = render.find('.full--poster')[0];  
-                if (posterImg) posterImg.classList.add('fcm-loading');  
-                var titleSpan = $('<span class="fcm-title-text"></span>');  
-                var rowTitle = $('<div class="fcm-row fcm-row--title"></div>').append(titleSpan);  
-                var rowTagline = $('<div class="fcm-row fcm-row--tagline"></div>');  
-                if (movie.tagline) rowTagline.append($('<span class="fcm-tagline"></span>').text(movie.tagline));  
-                var rowStatus = $('<div class="fcm-row fcm-row--status"></div>');  
-                var rowNextEpisode = $('<div class="fcm-row fcm-row--next-episode"></div>');  
-                if (isTv) {  
-                    var statusParts = [];  
-                    var lastEpisode = movie.last_episode_to_air;  
-                    var currentSeason = lastEpisode ? lastEpisode.season_number : 0;  
-                    var totalSeasons = movie.number_of_seasons || 0;  
-                    var totalEpisodes = movie.number_of_episodes || 0;  
-                    var airedTotal = 0;  
-                    if (movie.seasons && lastEpisode) {  
-                        for (var si = 0; si < movie.seasons.length; si++) {  
-                            var season = movie.seasons[si];  
-                            if (season.season_number > 0 && season.season_number < currentSeason) airedTotal += season.episode_count || 0;  
-                        }  
-                        airedTotal += lastEpisode.episode_number || 0;  
-                    }  
-                    var hasNextEpisode = false;  
-                    var nextEpisode = movie.next_episode_to_air;  
-                    if (nextEpisode && nextEpisode.air_date) {  
-                        var daysLeft = Math.ceil((Lampa.Utils.parseToDate(nextEpisode.air_date).getTime() - Date.now()) / 86400000);  
-                        if (daysLeft > 0) {  
-                            hasNextEpisode = true;  
-                            rowNextEpisode.append($('<span class="fcm-badge"></span>').text(Lampa.Lang.translate('full_next_episode') + ': ' + Lampa.Utils.parseTime(nextEpisode.air_date).short + ' / ' + Lampa.Lang.translate('full_episode_days_left') + ': ' + daysLeft));  
-                        }  
-                    }  
-                    if (movie.status && !(movie.status === 'Returning Series' && hasNextEpisode)) statusParts.push(tvStatusLabel(movie.status));  
-                    if (totalSeasons > 0) statusParts.push(Lampa.Lang.translate('title_seasons') + ': ' + (currentSeason > 0 && currentSeason < totalSeasons ? currentSeason + '/' + totalSeasons : totalSeasons));  
-                    if (totalEpisodes > 0) statusParts.push(Lampa.Lang.translate('title_episodes') + ': ' + (airedTotal > 0 && airedTotal < totalEpisodes ? airedTotal + '/' + totalEpisodes : totalEpisodes));  
-                    if (statusParts.length) rowStatus.append($('<span class="fcm-badge"></span>').text(statusParts.join(' \u2022 ')));  
-                }  
-                var relise = (movie.release_date || movie.first_air_date || '') + '';  
-                var infoParts = [];  
-                if (relise) infoParts.push(relise.slice(0, 4));  
-                if (movie.runtime > 0) infoParts.push(formatRuntime(movie.runtime));  
-                var countries = (movie.production_countries || []).slice(0, 2).map(function (c) {  
-                    return Lampa.Lang.translate('country_' + (c.iso_3166_1 || '').toLowerCase()) || c.name;  
-                }).filter(Boolean);  
-                if (countries.length) infoParts.push(countries.join(', '));  
-                var metaParts = [];  
-                if (!isTv && movie.status && movie.status.toLowerCase() === 'released') metaParts.push(tvStatusLabel(movie.status));  
-                if (!isTv && movie.status && movie.status.toLowerCase() !== 'released') {  
-                    metaParts.push(tvStatusLabel(movie.status));  
-                    if (movie.release_date) metaParts.push(Lampa.Utils.parseTime(movie.release_date).short);  
-                }  
-                var currentQuality = null;  
-                var currentPg = null;  
-                var row4 = $('<div class="fcm-row fcm-row--info"></div>');  
-                var badgeInfo = $('<span class="fcm-badge"></span>');  
-                var badgeMeta = $('<span class="fcm-badge"></span>');  
-                row4.append(badgeInfo, badgeMeta);  
-                function rebuildRow4() {  
-                    var mParts = metaParts.slice();  
-                    if (currentPg) mParts.push(currentPg);  
-                    if (currentQuality) mParts.push(currentQuality);  
-                    badgeInfo.text(infoParts.join(' \u2022 '));  
-                    badgeInfo.toggle(infoParts.length > 0);  
-                    badgeMeta.text(mParts.join(' \u2022 '));  
-                    badgeMeta.toggle(mParts.length > 0);  
-                    row4.toggle(infoParts.length > 0 || mParts.length > 0);  
-                }  
-                rebuildRow4();  
-                var tmdbRating = parseFloat((movie.vote_average || 0) + '');  
-                var genreLabels = getGenreLabels(movie, 2);  
-                var currentKP = null;  
-                var currentImdb = null;  
-                var row5 = $('<div class="fcm-row fcm-row--rate"></div>');  
-                var badgeRate = $('<span class="fcm-badge"></span>');  
-                var badgeGenre = $('<span class="fcm-badge"></span>');  
-                row5.append(badgeRate, badgeGenre);  
-                function rebuildRow5() {  
-                    var rateParts = [];  
-                    if (tmdbRating >= 1) rateParts.push(tmdbRating.toFixed(1) + ' TMDB');  
-                    if (currentKP >= 1) rateParts.push(currentKP.toFixed(1) + ' KP');  
-                    if (currentImdb >= 1) rateParts.push(currentImdb.toFixed(1) + ' IMDB');  
-                    badgeRate.text(rateParts.join(' \u2022 '));  
-                    badgeRate.toggle(rateParts.length > 0);  
-                    badgeGenre.text(genreLabels.join(', '));  
-                    badgeGenre.toggle(genreLabels.length > 0);  
-                    row5.toggle(rateParts.length > 0 || genreLabels.length > 0);  
-                }  
-                rebuildRow5();  
-                var row6 = $('<div class="fcm-row fcm-row--prod"></div>');  
-                var companies = (movie.production_companies || []).slice(0, 2).map(function (c) { return c.name; }).filter(Boolean);  
-                if (companies.length) row6.append($('<span class="fcm-badge"></span>').text(companies.join(', ')));  
-                var budgetText = formatBudget(movie.budget);  
-                if (budgetText) row6.append($('<span class="fcm-badge"></span>').text('\u0411\u044E\u0434\u0436\u0435\u0442 ' + budgetText));  
-                var reactEl = buildReactionsEl(e.data && e.data.reactions);  
-                if (reactEl) row6.append(reactEl);  
-                right.find('.fcm-row').remove();  
-                right.append(rowTitle, rowTagline, rowStatus, rowNextEpisode, row4, row5, row6, render.find('.full-start-new__buttons'));  
-                requestAnimationFrame(function () {  
-                    if (currentToken !== token) return;  
-                    var posterHeight = render.find('.full-start-new__poster').outerHeight() || 0;  
-                    var lift = Math.min((right.outerHeight() || 0) + 12, Math.max(posterHeight * 0.6, 0));  
-                    right.css('margin-top', -lift + 'px');  
-                    applyThemeStyle(posterHeight > 0 ? Math.min(78, Math.ceil((lift / posterHeight) * 100) + 12) : 32);  
-                });  
-                function pollEl(selector, extract, onFound, attempt) {  
-                    if (currentToken !== token || attempt > 30) return;  
-                    var el = render.find(selector);  
-                    if (el.length) {  
-                        var val = extract(el);  
-                        if (val !== null && val !== undefined) onFound(val);  
-                    } else {  
-                        setTimeout(function () { pollEl(selector, extract, onFound, attempt + 1); }, 500);  
-                    }  
-                }  
-                var extractRate = function (el) {  
-                    var v = parseFloat(el.find('> div').eq(0).text().replace(',', '.'));  
-                    return (!isNaN(v) && v > 0) ? v : null;  
-                };  
-                var extractText = function (el) { return el.first().text().trim() || null; };  
-                pollEl('.rate--kp:not(.hide)', extractRate, function (v) { currentKP = v; rebuildRow5(); }, 0);  
-                pollEl('.rate--imdb:not(.hide)', extractRate, function (v) { currentImdb = v; rebuildRow5(); }, 0);  
-                pollEl('.full-start__pg:not(.hide)', extractText, function (v) { currentPg = v; rebuildRow4(); }, 0);  
-                setTimeout(function () {  
-                    pollEl('.tag--quality', extractText, function (v) { currentQuality = v; rebuildRow4(); }, 0);  
-                }, 300);  
-                var revealPoster = function () {  
-                    if (posterImg) posterImg.classList.remove('fcm-loading');  
-                };  
-                if (movie.id) {  
-                    var rawText = render.find('.full-start-new__title').text().trim();  
-                    var split = formatTitle(rawText);  
-                    if (split) {  
-                        titleSpan.append(document.createTextNode(split[0]), $('<br>'), document.createTextNode(split[1]));  
-                    } else {  
-                        titleSpan.text(rawText);  
-                    }  
-                    var applyPoster = function (url, attempt) {  
-                        if (currentToken !== token || attempt > 20) {  
-                            if (attempt > 20) revealPoster();  
-                            return;  
-                        }  
-                        if (posterImg && posterImg.src) {  
-                            posterImg.onload = revealPoster;  
-                            posterImg.onerror = revealPoster;  
-                            posterImg.src = url;  
-                            setTimeout(revealPoster, 3000);  
-                        } else {  
-                            setTimeout(function () { applyPoster(url, attempt + 1); }, 200);  
-                        }  
-                    };  
-                    var applyImages = function (cached) {  
-                        if (cached.logo) titleSpan.html('<img class="fcm-logo" src="' + cached.logo + '" alt="">');  
-                        if (cached.poster) applyPoster(cached.poster, 0);  
-                        else revealPoster();  
-                    };  
-                    var cacheKey = (isTv ? 'tv' : 'movie') + '_' + movie.id;  
-                    if (imgCache[cacheKey] !== undefined) {  
-                        applyImages(imgCache[cacheKey]);  
-                    } else {  
-                        var imagesUrl = Lampa.TMDB.api(cacheKey.replace('_', '/') + '/images?api_key=' + Lampa.TMDB.key() + '&language=ru&include_image_language=ru,null');  
-                        network.silent(imagesUrl, function (data) {  
-                            if (currentToken !== token) return;  
-                            if (Object.keys(imgCache).length > 200) imgCache = {};  
-                            imgCache[cacheKey] = {  
-                                logo: pickLogo(data.logos),  
-                                poster: pickPoster(data.posters) || (movie.backdrop_path ? Lampa.TMDB.image('t/p/original' + movie.backdrop_path) : null)  
-                            };  
-                            applyImages(imgCache[cacheKey]);  
-                        }, function () { revealPoster(); }, false, { cache: { life: 1440 } });  
-                    }  
-                } else {  
-                    revealPoster();  
-                }  
-            }, 0);  
-        });  
-        Lampa.Listener.follow('activity', function (e) {  
-            if (e.type === 'destroy' && e.component === 'full') {  
-                currentToken = null;  
-                $('body').removeClass('fcm--open');  
-            }  
-        });  
-    }  
-    if (window.appready) init();  
-    else Lampa.Listener.follow('app', function (e) { if (e.type === 'ready') init(); });  
+/*
+ * Label Hunter v4 — диагностика данных на карточках Lampa.
+ *
+ * Что делает:
+ *  - находит на карточках тип (Сериал/Фильм), качество, год, рейтинг, возраст,
+ *    сезоны/серии, «выход следующей серии», длительность;
+ *  - определяет, какой плагин (или ядро Lampa) каждое из них выводит;
+ *  - ищет задвоения: одно и то же значение, нарисованное двумя разными элементами на одной карточке;
+ *  - выдаёт краткую справку и (по кнопке) полный отчёт.
+ *
+ * Приватность: из отчёта вырезаются адреса серверов, IP, e-mail, токены, идентификаторы
+ * в путях и все параметры ссылок (?email=..., ?token=... и т.п.).
+ *
+ * Запись («кто вставил») по умолчанию ВЫКЛЮЧЕНА и никак не влияет на работу Lampa:
+ * перехватчики DOM не устанавливаются. Включается разово кнопкой в настройках с перезапуском,
+ * после чего сама выключается (по таймеру, по бюджету времени, по числу вызовов),
+ * а флаг включения гасится при самом запуске, поэтому следующий запуск всегда чистый.
+ * Для точного определения плагин лучше поставить ПЕРВЫМ в списке расширений.
+ * Совместимо со старыми WebView: только ES5.
+ */
+(function () {
+    'use strict';
+
+    if (window.label_hunter_loaded) return;
+    window.label_hunter_loaded = true;
+
+    var CFG = window.label_hunter_cfg || {};
+    var ARM = 'label_hunter_arm';
+    var ARM_TTL = CFG.armTtl || 10 * 60 * 1000;     // «взведённая» запись действует 10 минут
+    var SESSION_MS = CFG.session || 3 * 60 * 1000;  // запись сама выключается через 3 минуты
+    var BUDGET_MS = CFG.budget || 2500;             // суммарное время работы перехватчиков
+    var MAX_CALLS = CFG.calls || 60000;             // максимум перехваченных вызовов
+    var CAP = 200;
+    var CONTAINERS = ['card', 'full-start', 'full-start-new', 'mobui-hero__slide'];
+
+    var CATS = [
+        { id: 'type', name: 'тип (Сериал/Фильм)', re: /^(сериал|фильм|мультфильм|мультсериал|аниме|tv|movie|serial)$/i },
+        { id: 'quality', name: 'качество', re: /^(4k|uhd|2160p?|qhd|1440p?|fhd|full ?hd|1080p?|hd|720p?|sd|480p?|cam(rip)?|ts|hdr(10\+?)?|dv|web-?dl|bd(rip)?|dvdrip)$/i },
+        { id: 'age', name: 'возрастное ограничение', re: /^\d{1,2}\+$/ },
+        { id: 'year', name: 'год', re: /^(19|20)\d{2}(\s*[-–—]\s*((19|20)\d{2})?)?$/ },
+        { id: 'rating', name: 'рейтинг', re: /^(10|\d[.,]\d)$/, cls: /vote|rate|rating|score|imdb|kp|tmdb/i },
+        { id: 'episodes', name: 'сезоны и серии', re: /^(s\d+\s*[·.:\/-]?\s*e\d+|s\d+|e\d+|((сезон|сер|эп)[а-яё]*|ep[a-z]*)\.?\s*\d+|\d+\s*((сезон|сер|эп)[а-яё]*|ep[a-z]*)\.?|\d+\s*\/\s*\d+)$/i },
+        { id: 'next', name: 'выход следующей серии', re: /^(через|вышла|выйдет|выходит|next)(\s.{0,25})?$/i },
+        { id: 'duration', name: 'длительность', re: /^\d+\s*(ч|час|часа|часов|мин|минут|h|min)(\s.{0,12}|\.)?$/i }
+    ];
+
+    var HOST = '';
+    try { HOST = location.host; } catch (e) {}
+
+    var selfUrl = '';
+    try { selfUrl = (document.currentScript && document.currentScript.src) || ''; } catch (e) {}
+
+    var active = false;
+    var recState = 'не велась';
+    var pendingNote = '';
+    var timer = null;
+    var spent = 0;
+    var calls = 0;
+
+    // флаг гасится сразу при загрузке: запись разовая, следующий запуск уже без неё
+    var armedAtLoad = false;
+    try {
+        var ts = parseInt(localStorage.getItem(ARM), 10);
+        localStorage.removeItem(ARM);
+        armedAtLoad = ts > 0 && Date.now() - ts >= 0 && Date.now() - ts < ARM_TTL;
+    } catch (e) {}
+
+    var rec = {};          // 'категория|класс' -> { n, a: { автор: количество } }
+    var styleOwners = {};  // '#id' или начало текста <style> -> автор
+    var cid = 0;
+
+    /* ================= приватность ================= */
+
+    function maskUrl(u) {
+        var m = u.match(/^(https?:)\/\/([^\/?#]+)([^?#]*)/), host, parts, i, s;
+        if (!m) return '<url>';
+        host = m[2];
+        if (host.indexOf('@') !== -1) host = '<host>';
+        else if (host === HOST) host = '<этот-сайт>';
+        else if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(host)) host = '<ip>';
+        parts = m[3].split('/');
+        for (i = 0; i < parts.length; i++) {
+            s = parts[i];
+            if (s.length >= 6 && s.length <= 64 && s.indexOf('.') === -1 && /\d/.test(s) && /[a-z]/i.test(s)) parts[i] = '<id>';
+        }
+        return m[1] + '//' + host + parts.join('/');
+    }
+
+    function clean(s) {
+        s = String(s);
+        s = s.replace(/https?:\/\/[^\s)"'<>]+/g, maskUrl);
+        s = s.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>');
+        s = s.replace(/\b(email|e-mail|mail|login|user|username|uid|token|tkn|key|apikey|pass|password|passwd|auth|sid|session|account_email|origin)=[^&\s"'<>]+/gi, '$1=<…>');
+        s = s.replace(/[A-Za-z0-9+\/_-]{24,}={0,2}/g, function (m) {
+            return (/\d/.test(m) && /[a-z]/.test(m) && /[A-Z]/.test(m)) ? '<…>' : m;
+        });
+        return s;
+    }
+
+    /* ================= вспомогательные ================= */
+
+    function attr(el, name) {
+        return (el && el.getAttribute && el.getAttribute(name)) || '';
+    }
+
+    function ownText(el) {
+        var s = '', n = el.firstChild;
+        while (n) {
+            if (n.nodeType === 3) s += n.nodeValue;
+            n = n.nextSibling;
+        }
+        return s.replace(/\s+/g, ' ').trim();
+    }
+
+    function tokensOf(el) {
+        var c = attr(el, 'class').trim();
+        return c ? c.split(/\s+/) : [];
+    }
+
+    function tokensFor(el) {
+        var t = tokensOf(el);
+        if (!t.length && el.parentNode && el.parentNode.nodeType === 1) t = tokensOf(el.parentNode);
+        return t;
+    }
+
+    function sel(el) {
+        var t = tokensOf(el);
+        return el.tagName.toLowerCase() + (t.length ? '.' + t.join('.') : '');
+    }
+
+    function catName(id) {
+        var i;
+        for (i = 0; i < CATS.length; i++) if (CATS[i].id === id) return CATS[i].name;
+        return id;
+    }
+
+    function classify(text, cls) {
+        var t = String(text).replace(/\s+/g, ' ').trim(), i, c;
+        if (!t || t.length > 30) return null;
+        for (i = 0; i < CATS.length; i++) {
+            c = CATS[i];
+            if (c.re.test(t) && (!c.cls || c.cls.test(cls || ''))) return c.id;
+        }
+        return null;
+    }
+
+    function norm(cat, text) {
+        var t = String(text).replace(/\s+/g, ' ').trim().toLowerCase();
+        if (cat === 'type') {
+            if (t === 'сериал' || t === 'tv' || t === 'serial') return 'serial';
+            if (t === 'фильм' || t === 'movie') return 'movie';
+            return t;
+        }
+        if (cat === 'quality') {
+            if (/^(4k|uhd|2160p?)$/.test(t)) return '4k';
+            if (/^(fhd|full ?hd|1080p?)$/.test(t)) return 'fhd';
+            if (/^(hd|720p?)$/.test(t)) return 'hd';
+            return t;
+        }
+        if (cat === 'year') return t.substr(0, 4);
+        if (cat === 'rating') return t.replace(',', '.');
+        return t.replace(/[\s·.:\-]/g, '');
+    }
+
+    /* ================= определение автора по стеку ================= */
+
+    var TRANSPARENT = /\/vender\/|jquery|zepto|label_hunter/i;
+    var CORE = /app(\.min)?\.js/i;
+
+    function plugKey(u) {
+        return maskUrl(u);
+    }
+
+    function authorOf() {
+        var lines = ((new Error()).stack || '').split('\n'), i, m, u;
+        for (i = 0; i < lines.length; i++) {
+            m = lines[i].match(/(https?:\/\/[^\s)]+)/);
+            if (!m) continue;
+            u = m[1].replace(/(:\d+){1,2}$/, '');
+            if (u === selfUrl || TRANSPARENT.test(u)) continue;
+            if (CORE.test(u)) return 'ядро Lampa';
+            return plugKey(u);
+        }
+        return 'неизвестно';
+    }
+
+    // `имя.js` [хост]: обратные кавычки превращаются в «код»-плашки при показе
+    function label(a) {
+        var suffix = '', m;
+        if (a === 'неизвестно') return 'автор не определён';
+        if (a.indexOf(' (по CSS)') !== -1) {
+            suffix = ' (по стилям)';
+            a = a.replace(' (по CSS)', '');
+        }
+        m = a.match(/^https?:\/\/([^\/]+)\/(?:.*\/)?([^\/]+)$/);
+        if (m) {
+            if (m[2] === '<id>') return '`' + m[1] + '/<id>`' + suffix;
+            return '`' + m[2] + '` [' + m[1] + ']' + suffix;
+        }
+        return a + suffix;
+    }
+
+    // без «неизвестно», если есть названные источники
+    function pick(list) {
+        var out = [], i;
+        for (i = 0; i < list.length; i++) if (list[i] !== 'неизвестно') out.push(list[i]);
+        return out;
+    }
+
+    /* ================= запись вставок ================= */
+
+    function addRec(cat, tokens) {
+        var live = [], i, k, r, author;
+        for (i = 0; i < tokens.length; i++) {
+            if (!tokens[i]) continue;
+            k = cat + '|' + tokens[i];
+            r = rec[k] || (rec[k] = { n: 0, a: {} });
+            if (r.n < CAP) live.push(r);
+        }
+        if (!live.length) return;
+        author = authorOf();
+        for (i = 0; i < live.length; i++) {
+            live[i].n++;
+            live[i].a[author] = (live[i].a[author] || 0) + 1;
+        }
+    }
+
+    function normCss(s) {
+        return (s || '').replace(/\s+/g, ' ').trim().substr(0, 60);
+    }
+
+    function styleMark(id, text) {
+        var a = authorOf(), p = normCss(text);
+        if (id) styleOwners['#' + id] = a;
+        if (p) styleOwners[p] = a;
+    }
+
+    function styleFromHtml(s) {
+        var re = /<style([^>]*)>([\s\S]{0,120})/gi, m, id;
+        while ((m = re.exec(s))) {
+            id = (m[1].match(/id\s*=\s*["']([^"']+)/i) || [])[1];
+            styleMark(id, m[2].replace(/<[\s\S]*$/, ''));
+        }
+    }
+
+    function parseHtml(s) {
+        var re = /<([a-z][a-z0-9]*)([^>]*)>([^<]{1,40})(?=<)/gi, m, cls, c;
+        while ((m = re.exec(s))) {
+            cls = (m[2].match(/class\s*=\s*["']([^"']*)["']/i) || [])[1] || '';
+            c = classify(m[3], cls);
+            if (c) addRec(c, cls.split(/\s+/));
+        }
+        if (s.indexOf('<style') !== -1) styleFromHtml(s);
+    }
+
+    function noteElText(text, el) {
+        var c;
+        if (el.tagName === 'STYLE') {
+            styleMark(el.id, text);
+            return;
+        }
+        c = classify(text, attr(el, 'class'));
+        if (c) addRec(c, tokensFor(el));
+    }
+
+    function walk(root) {
+        var els = [], d, i, el, t, c;
+        d = root.querySelectorAll ? root.querySelectorAll('*') : [];
+        if (d.length > 150) return;
+        if (root.nodeType === 1) els.push(root);
+        for (i = 0; i < d.length; i++) els.push(d[i]);
+        for (i = 0; i < els.length; i++) {
+            el = els[i];
+            if (el.tagName === 'STYLE') {
+                styleMark(el.id, el.textContent);
+                continue;
+            }
+            if (el.children.length > 2) continue;
+            t = ownText(el);
+            if (!t) continue;
+            c = classify(t, attr(el, 'class'));
+            if (c) addRec(c, tokensFor(el));
+        }
+    }
+
+    function now() {
+        return (window.performance && performance.now) ? performance.now() : Date.now();
+    }
+
+    function note(v, ctx) {
+        if (!active || v == null) return;
+        var t0 = now();
+        noteInner(v, ctx);
+        spent += now() - t0;
+        calls++;
+        if (spent > BUDGET_MS) stopRecording('исчерпан лимит времени');
+        else if (calls > MAX_CALLS) stopRecording('слишком много вставок');
+    }
+
+    function noteInner(v, ctx) {
+        try {
+            if (typeof v === 'string') {
+                if (v.length > 12000) return;
+                if (v.indexOf('<') !== -1) parseHtml(v);
+                else if (ctx && ctx.nodeType === 1) noteElText(v, ctx);
+                return;
+            }
+            if (v.nodeType === 3) {
+                if (ctx && ctx.nodeType === 1) noteElText(v.nodeValue, ctx);
+                return;
+            }
+            if (v.nodeType === 1 || v.nodeType === 11) walk(v);
+        } catch (e) {}
+    }
+
+    function wrapMethod(proto, name, pick, parentCtx) {
+        var orig = proto && proto[name];
+        if (typeof orig !== 'function') return;
+        proto[name] = function () {
+            if (active) {
+                try {
+                    var vals = pick(arguments), ctx = parentCtx ? this.parentNode : this, i;
+                    for (i = 0; i < vals.length; i++) note(vals[i], ctx);
+                } catch (e) {}
+            }
+            return orig.apply(this, arguments);
+        };
+    }
+
+    function wrapSetter(protos, prop) {
+        var i, d, proto;
+        for (i = 0; i < protos.length; i++) {
+            proto = protos[i];
+            d = proto && Object.getOwnPropertyDescriptor(proto, prop);
+            if (d && d.set && d.configurable) {
+                (function (proto, d) {
+                    Object.defineProperty(proto, prop, {
+                        configurable: true,
+                        enumerable: d.enumerable,
+                        get: d.get,
+                        set: function (v) {
+                            if (active) note(v, this);
+                            return d.set.call(this, v);
+                        }
+                    });
+                })(proto, d);
+                return;
+            }
+        }
+    }
+
+    function first(a) { return [a[0]]; }
+    function second(a) { return [a[1]]; }
+    function all(a) { return [].slice.call(a); }
+
+    function hookDom() {
+        wrapMethod(Node.prototype, 'appendChild', first);
+        wrapMethod(Node.prototype, 'insertBefore', first);
+        wrapMethod(Node.prototype, 'replaceChild', first);
+        wrapMethod(Element.prototype, 'append', all);
+        wrapMethod(Element.prototype, 'prepend', all);
+        wrapMethod(Element.prototype, 'before', all, true);
+        wrapMethod(Element.prototype, 'after', all, true);
+        wrapMethod(Element.prototype, 'replaceWith', all, true);
+        wrapMethod(Element.prototype, 'insertAdjacentHTML', second);
+        wrapMethod(Element.prototype, 'insertAdjacentElement', second);
+        wrapSetter([Element.prototype, HTMLElement.prototype, Node.prototype], 'innerHTML');
+        wrapSetter([Element.prototype, HTMLElement.prototype, Node.prototype], 'outerHTML');
+        wrapSetter([Node.prototype], 'textContent');
+        wrapSetter([HTMLElement.prototype], 'innerText');
+    }
+
+    var lampaHooked = false;
+
+    function hookLampa() {
+        if (lampaHooked) return;
+        lampaHooked = true;
+        try {
+            var T = Lampa.Template, tadd = T.add;
+            T.add = function () {
+                note(arguments[1]);
+                return tadd.apply(T, arguments);
+            };
+        } catch (e) {}
+    }
+
+    /* ================= CSS ================= */
+
+    function eachRule(fn) {
+        var sheets = document.styleSheets, i;
+        function walkRules(rules, sheet) {
+            var j, r;
+            for (j = 0; j < rules.length; j++) {
+                r = rules[j];
+                if (r.cssRules && !r.selectorText) {
+                    try { walkRules(r.cssRules, sheet); } catch (e) {}
+                } else fn(r, sheet);
+            }
+        }
+        for (i = 0; i < sheets.length; i++) {
+            try { walkRules(sheets[i].cssRules, sheets[i]); } catch (e) {}
+        }
+    }
+
+    function sheetAuthor(sheet) {
+        var n = sheet.ownerNode, a;
+        if (sheet.href) return /lampa-main\/|app\.css/i.test(sheet.href) ? 'ядро Lampa' : plugKey(sheet.href);
+        if (n) {
+            a = n.id ? styleOwners['#' + n.id] : null;
+            if (a) return a;
+            a = styleOwners[normCss(n.textContent)];
+            if (a) return a;
+        }
+        return null;
+    }
+
+    function cssAuthor(el) {
+        var found = null;
+        eachRule(function (r, sheet) {
+            var ok = false, a;
+            if (!r.selectorText || !r.style) return;
+            try { ok = el.matches(r.selectorText); } catch (e) {}
+            if (!ok) return;
+            if (!(r.style.getPropertyValue('background') || r.style.getPropertyValue('background-color') ||
+                  r.style.getPropertyValue('content') || r.style.getPropertyValue('z-index'))) return;
+            a = sheetAuthor(sheet);
+            if (a) found = a;
+        });
+        return found;
+    }
+
+    /* ================= анализ экрана ================= */
+
+    function containerOf(el) {
+        var p = el.parentNode, i = 0, t, k;
+        while (p && p.nodeType === 1 && i < 12) {
+            t = tokensOf(p);
+            for (k = 0; k < t.length; k++) {
+                if (CONTAINERS.indexOf(t[k]) !== -1) return p;
+            }
+            p = p.parentNode;
+            i++;
+        }
+        return null;
+    }
+
+    function authorsFor(cat, el) {
+        var toks = tokensFor(el), out = {}, list = [], i, r, a;
+        for (i = 0; i < toks.length; i++) {
+            r = rec[cat + '|' + toks[i]];
+            if (r) for (a in r.a) out[a] = 1;
+        }
+        for (a in out) list.push(a);
+        if (!list.length) {
+            a = cssAuthor(el);
+            if (a) list.push(a + ' (по CSS)');
+        }
+        if (!list.length) list.push('неизвестно');
+        return list;
+    }
+
+    function scanCards() {
+        var nodes = document.body.getElementsByTagName('*'), groups = {}, order = [], byCont = {};
+        var i, el, t, cat, cont, id, nm, sig, key, g, ck, dups = {}, dupList = [];
+        var cc, k, sigs, dk, d, s, parts, names;
+
+        for (i = 0; i < nodes.length && i < 40000; i++) {
+            el = nodes[i];
+            if (el.children.length > 2) continue;
+            t = ownText(el);
+            if (!t || t.length > 30) continue;
+            cat = classify(t, attr(el, 'class'));
+            if (!cat) continue;
+            cont = containerOf(el);
+            if (!cont) continue;
+            if (!el.getClientRects().length) continue;
+            sig = sel(el);
+            nm = norm(cat, t);
+            key = cat + '|' + nm + '|' + sig;
+            g = groups[key];
+            if (!g) {
+                g = groups[key] = { cat: cat, text: t, norm: nm, sig: sig, el: el, count: 0 };
+                order.push(g);
+            }
+            g.count++;
+            id = cont.__lh || (cont.__lh = ++cid);
+            byCont[id] = byCont[id] || {};
+            ck = cat + '|' + nm;
+            byCont[id][ck] = byCont[id][ck] || {};
+            byCont[id][ck][sig] = 1;
+        }
+
+        for (i = 0; i < order.length; i++) order[i].authors = authorsFor(order[i].cat, order[i].el);
+
+        for (cc in byCont) {
+            for (k in byCont[cc]) {
+                sigs = Object.keys(byCont[cc][k]).sort();
+                if (sigs.length < 2) continue;
+                dk = k + '|' + sigs.join('|');
+                if (!dups[dk]) {
+                    parts = k.split('|');
+                    d = dups[dk] = { cat: parts[0], norm: parts[1], sigs: sigs, count: 0, text: '', authors: {}, perSig: [] };
+                    for (i = 0; i < sigs.length; i++) {
+                        g = groups[k + '|' + sigs[i]];
+                        if (!g) continue;
+                        if (!d.text) d.text = g.text;
+                        names = pick(g.authors);
+                        d.perSig.push('`' + sigs[i] + '`: ' + (names.length ? names : ['неизвестно']).map(label).join(', '));
+                        for (s = 0; s < g.authors.length; s++) d.authors[g.authors[s]] = 1;
+                    }
+                    dupList.push(d);
+                }
+                dups[dk].count++;
+            }
+        }
+
+        return { items: order, groups: groups, dups: dupList };
+    }
+
+    function summarize(scan) {
+        var out = ['=== КРАТКАЯ СПРАВКА ==='], i, j, d, names, byCat = {}, g, list, shown, line, onlyUnknown = false;
+
+        if (!scan.items.length) {
+            out.push('На экране не найдено карточек с типом, годом, рейтингом или качеством. Открой главную со списком карточек и повтори.');
+            return out;
+        }
+
+        for (i = 0; i < scan.dups.length; i++) {
+            d = scan.dups[i];
+            names = pick(Object.keys(d.authors));
+            line = 'ВНИМАНИЕ: задвоилось «' + d.text + '» (карточек: ' + d.count + '). ';
+            if (!names.length) {
+                line += 'Автор не определён.';
+                onlyUnknown = true;
+            } else if (names.length > 1) {
+                line += 'Его выводят ' + names.map(label).join(' и ') + '. Желательно отключить один из них.';
+            } else {
+                line += 'Его дважды выводит ' + label(names[0]) + ': проверь настройки плагина.';
+            }
+            out.push(line);
+            for (j = 0; j < d.perSig.length; j++) out.push('   ' + d.perSig[j]);
+        }
+
+        for (i = 0; i < scan.items.length; i++) {
+            g = scan.items[i];
+            byCat[g.cat] = byCat[g.cat] || {};
+            for (j = 0; j < g.authors.length; j++) {
+                byCat[g.cat][g.authors[j]] = (byCat[g.cat][g.authors[j]] || 0) + g.count;
+            }
+        }
+
+        out.push('', 'Что и чем выводится:');
+        for (i = 0; i < CATS.length; i++) {
+            if (!byCat[CATS[i].id]) continue;
+            (function (counts) {
+                list = Object.keys(counts).sort(function (x, y) { return counts[y] - counts[x]; }).slice(0, 5);
+            })(byCat[CATS[i].id]);
+            shown = pick(list);
+            if (!shown.length) {
+                shown = ['неизвестно'];
+                onlyUnknown = true;
+            }
+            out.push('• ' + CATS[i].name + ': ' + shown.map(label).join(', '));
+        }
+
+        out.push('');
+        out.push(scan.dups.length ? 'Других конфликтов и задвоений не найдено.' : 'Конфликтов и задвоений не обнаружено.');
+        if (onlyUnknown) {
+            out.push(recState === 'не велась'
+                ? 'Автор не определён: нажми «Записать» в настройках, пролистай главную и открой справку снова.'
+                : 'Автор не определён: источник не оставил адрес скрипта.');
+        }
+        return out;
+    }
+
+    function details(scan) {
+        var out = ['', '=== ДЕТАЛИ ==='], list = scan.items.slice(), i, g, found = 0, pl = [], p;
+
+        list.sort(function (x, y) { return y.count - x.count; });
+        for (i = 0; i < list.length && i < 30; i++) {
+            g = list[i];
+            out.push('[x' + g.count + '] `' + g.sig + '` «' + g.text + '» (' + catName(g.cat) + ') <- ' + g.authors.map(label).join(', '));
+        }
+
+        out.push('', '=== CSS content с данными ===');
+        eachRule(function (r, sheet) {
+            var c = r.style && r.style.content, a;
+            if (!c || found >= 10) return;
+            c = c.replace(/^["']|["']$/g, '');
+            if (classify(c, '')) {
+                found++;
+                a = sheetAuthor(sheet);
+                out.push(r.selectorText + ' { content:' + c + ' } <- ' + (a ? label(a) : 'неизвестно'));
+            }
+        });
+        if (!found) out.push('нет');
+
+        out.push('', '=== ПЛАГИНЫ (настройки Lampa) ===');
+        try {
+            pl = Lampa.Storage.get('plugins', '[]') || [];
+            if (typeof pl === 'string') pl = JSON.parse(pl);
+        } catch (e) { pl = []; }
+        for (i = 0; i < pl.length; i++) {
+            p = pl[i];
+            out.push((typeof p === 'string' ? p : p.url) + (p && p.status === 0 ? '  (выкл)' : ''));
+        }
+        if (!pl.length) out.push('не удалось прочитать');
+        return out;
+    }
+
+    function buildReport(full) {
+        var scan = scanCards(), out = [];
+        out.push('Label Hunter v4 · запись: ' + recState);
+        out.push('Личные данные скрыты.', '');
+        out = out.concat(summarize(scan));
+        if (full) out = out.concat(details(scan));
+        return clean(out.join('\n'));
+    }
+
+    /* ================= интерфейс ================= */
+
+    function noty(text) {
+        try { Lampa.Noty.show(text); } catch (e) {}
+    }
+
+    function esc(t) {
+        return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    // оформление для окна: «код»-плашки, цветные пометки; копируется обычный текст
+    function toHtml(text) {
+        var h = esc(text);
+        h = h.replace(/^(=== .* ===)$/gm, '<b style="color:#fff">$1</b>');
+        h = h.replace(/ВНИМАНИЕ:/g, '<b style="color:#ffb74d">ВНИМАНИЕ:</b>');
+        h = h.replace(/`([^`]+)`/g, '<code style="background:rgba(255,255,255,.14);padding:.05em .35em;border-radius:.3em;font-family:monospace">$1</code>');
+        h = h.replace(/(<\/code>) (\[[^\]]+\])/g, '$1 <span style="opacity:.6">$2</span>');
+        h = h.replace(/автор не определён/gi, function (m) {
+            return '<span style="background:rgba(255,152,0,.28);color:#ffcc80;padding:.05em .4em;border-radius:.3em">' + m + '</span>';
+        });
+        h = h.replace(/ядро Lampa/g, '<span style="background:rgba(100,181,246,.22);color:#90caf9;padding:.05em .4em;border-radius:.3em">ядро Lampa</span>');
+        h = h.replace(/(Конфликтов и задвоений не обнаружено\.)/g, '<span style="color:#81c784">$1</span>');
+        return h;
+    }
+
+    function show(text) {
+        var was = active;
+        active = false;
+        try {
+            var box = $('<div></div>').css({
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+                fontSize: '0.8em',
+                lineHeight: 1.4,
+                maxHeight: '70vh',
+                overflow: 'auto'
+            }).html(toHtml(text));
+            Lampa.Modal.open({
+                title: 'Охотник за метками',
+                html: box,
+                size: 'large',
+                onBack: function () {
+                    Lampa.Modal.close();
+                    Lampa.Controller.toggle('settings_component');
+                }
+            });
+        } catch (e) {
+            noty('Не удалось открыть окно, отчёт в консоли');
+            try { console.log(text); } catch (e2) {}
+        }
+        active = was;
+    }
+
+    function flushNote() {
+        if (!pendingNote) return;
+        try {
+            Lampa.Noty.show(pendingNote);
+            pendingNote = '';
+        } catch (e) {}
+    }
+
+    function startRecording() {
+        active = true;
+        recState = 'идёт';
+        timer = setTimeout(function () { stopRecording('время вышло'); }, SESSION_MS);
+        hookDom();
+        if (window.Lampa) hookLampa();
+    }
+
+    function stopRecording(reason) {
+        if (!active) return;
+        active = false;
+        clearTimeout(timer);
+        recState = 'остановлена' + (reason ? ' (' + reason + ')' : '');
+        pendingNote = 'Запись остановлена' + (reason ? ' (' + reason + ')' : '') + '. Открой справку';
+        setTimeout(flushNote, 0);
+    }
+
+    function armAndReload() {
+        try { localStorage.setItem(ARM, String(Date.now())); } catch (e) {}
+        noty('Перезапуск Lampa…');
+        setTimeout(function () { window.location.reload(); }, 600);
+    }
+
+    function askRestart() {
+        var back = null;
+        try { back = Lampa.Controller.enabled().name; } catch (e) {}
+        function restore() {
+            try { if (back) Lampa.Controller.toggle(back); } catch (e) {}
+        }
+        try {
+            Lampa.Select.show({
+                title: 'Для записи нужен перезапуск Lampa. Перезапустить сейчас?',
+                items: [
+                    { title: 'Да, перезапустить', yes: true },
+                    { title: 'Нет, не включать' }
+                ],
+                onSelect: function (a) {
+                    restore();
+                    if (a && a.yes) armAndReload();
+                    else noty('Запись не включена');
+                },
+                onBack: function () {
+                    restore();
+                    noty('Запись не включена');
+                }
+            });
+        } catch (e) {
+            if (window.confirm && window.confirm('Для записи нужен перезапуск Lampa. Перезапустить сейчас?')) armAndReload();
+        }
+    }
+
+    function onRecordButton() {
+        if (active) noty('Запись уже идёт');
+        else askRestart();
+    }
+
+    function onStopButton() {
+        if (active) stopRecording('вручную');
+        else noty('Запись сейчас не ведётся');
+    }
+
+    function copyReport() {
+        var text = buildReport(true);
+        try {
+            Lampa.Utils.copyTextToClipboard(text, function () {
+                noty('Отчёт скопирован');
+            }, function () {
+                noty('Не удалось скопировать');
+            });
+        } catch (e) {
+            noty('Копирование недоступно, используй «Полный отчёт»');
+        }
+    }
+
+    function initSettings() {
+        try {
+            Lampa.SettingsApi.addComponent({
+                component: 'label_hunter',
+                name: 'Охотник за метками',
+                icon: '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>'
+            });
+            [
+                ['lh_summary', 'Показать справку', 'Кто выводит тип, год, рейтинг, качество, серии; есть ли задвоения', function () { show(buildReport(false)); }],
+                ['lh_report', 'Полный отчёт', 'Справка и детали по каждому элементу', function () { show(buildReport(true)); }],
+                ['lh_copy', 'Скопировать полный отчёт', 'Адреса, почта и токены в отчёте скрыты', copyReport],
+                ['lh_rec_on', 'Записать (разово, с перезапуском)', 'Нужна для точного определения плагина. Запись идёт 3 минуты и выключается сама', onRecordButton],
+                ['lh_rec_off', 'Остановить запись', 'Досрочно, если она идёт', onStopButton]
+            ].forEach(function (p) {
+                Lampa.SettingsApi.addParam({
+                    component: 'label_hunter',
+                    param: { name: p[0], type: 'button' },
+                    field: { name: p[1], description: p[2] },
+                    onChange: p[3]
+                });
+            });
+        } catch (e) {
+            noty('Охотник за метками: меню настроек недоступно, используй window.labelHunter');
+        }
+    }
+
+    window.labelHunter = {
+        report: function (full) { return buildReport(full !== false); },
+        show: function (full) { show(buildReport(full !== false)); },
+        html: function (full) { return toHtml(buildReport(full !== false)); },
+        on: function () { askRestart(); },
+        off: function () { stopRecording('вручную'); }
+    };
+
+    if (armedAtLoad) startRecording();
+
+    function start() {
+        initSettings();
+        flushNote();
+        if (active) noty('Label Hunter: запись идёт, выключится сама через ' + Math.max(1, Math.round(SESSION_MS / 60000)) + ' мин.');
+    }
+
+    if (window.appready) start();
+    else if (window.Lampa && Lampa.Listener) {
+        Lampa.Listener.follow('app', function (e) {
+            if (e.type === 'ready') start();
+        });
+    }
 })();
