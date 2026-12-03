@@ -103,6 +103,7 @@
         styleEl.textContent =  
             'body.fcm--open .full-start-new__poster{position:relative!important;overflow:hidden!important;padding-bottom:150%!important;background:transparent!important;}' +  
             'body.fcm--open .full-start-new__img{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:cover!important;}' +  
+            'body.fcm--open .full--poster.fcm-loading{opacity:0!important;}' +  
             'body.fcm--open .full-start-new__poster::after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;height:' + gp + '%!important;' +  
             'background:linear-gradient(to bottom,rgba(' + baseRgb + ',0) 0%,rgba(' + baseRgb + ',1) 100%)!important;pointer-events:none!important;z-index:1!important;}' +  
             'body.fcm--open .full-start-new__right{position:relative!important;z-index:2!important;border-radius:0!important;background:transparent!important;padding-top:0.6em!important;' +  
@@ -114,9 +115,9 @@
             '.fcm-title-text{font-size:2em;font-weight:600;line-height:1.15;text-shadow:0 2px 10px rgba(0,0,0,.9);}' +  
             '.fcm-logo{max-width:16em;max-height:4.5em;object-fit:contain;}' +  
             '.fcm-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
-            '.fcm-badge{display:inline-flex;align-items:center;height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;' +  
-            'font-size:1.05em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;}' +  
-            '.fcm-row--next-episode .fcm-badge{max-width:92%;white-space:normal;height:auto;text-align:center;}' +  
+            '.fcm-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;' +  
+            'font-size:1.05em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
+            '.fcm-row--next-episode .fcm-badge{max-width:92%;white-space:normal;text-align:center;}' +  
             '.fcm-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
             'body.fcm--open .full-start-new__buttons{margin-top:.6em!important;order:99!important;}';  
     }  
@@ -150,6 +151,10 @@
   
                 var movie = (e.data && e.data.movie) || {};  
                 var isTv = !!movie.name;  
+  
+                // сразу прячем стандартный фон, пока не подгрузим свой  
+                var posterImg = render.find('.full--poster')[0];  
+                if (posterImg) posterImg.classList.add('fcm-loading');  
   
                 // --- title ---  
                 var titleSpan = $('<span class="fcm-title-text"></span>');  
@@ -215,7 +220,7 @@
                     rowStatus.append($('<span class="fcm-badge"></span>').text(mparts.join(' \u2022 ')));  
                 }  
   
-                // --- info row ---  
+                // --- info row: год • хронометраж • страны • возраст • качество ---  
                 var relise = (movie.release_date || movie.first_air_date || '') + '';  
                 var infoParts = [];  
                 if (relise) infoParts.push(relise.slice(0, 4));  
@@ -227,35 +232,39 @@
                 if (!isTv && movie.status && movie.status.toLowerCase() === 'released') infoParts.push(tvStatusLabel(movie.status));  
   
                 var currentQuality = null;  
+                var currentPg = null;  
                 var row4 = $('<div class="fcm-row fcm-row--info"></div>');  
                 var badge4 = $('<span class="fcm-badge"></span>');  
                 row4.append(badge4);  
   
                 function rebuildRow4() {  
                     var parts = infoParts.slice();  
+                    if (currentPg) parts.push(currentPg);  
                     if (currentQuality) parts.push(currentQuality);  
                     badge4.text(parts.join(' \u2022 '));  
                     row4.toggle(parts.length > 0);  
                 }  
                 rebuildRow4();  
   
-                // --- rating row ---  
+                // --- ratings + genres: два отдельных бейджа ---  
                 var tmdbRating = parseFloat((movie.vote_average || 0) + '');  
                 var genreLabels = getGenreLabels(movie, 2);  
-                var currentKP = null, currentImdb = null, currentPg = null;  
+                var currentKP = null, currentImdb = null;  
                 var row5 = $('<div class="fcm-row fcm-row--rate"></div>');  
-                var badge5 = $('<span class="fcm-badge"></span>');  
-                row5.append(badge5);  
+                var badgeRate = $('<span class="fcm-badge"></span>');  
+                var badgeGenre = $('<span class="fcm-badge"></span>');  
+                row5.append(badgeRate, badgeGenre);  
   
                 function rebuildRow5() {  
-                    var parts = [];  
-                    if (tmdbRating >= 1) parts.push(tmdbRating.toFixed(1) + ' TMDB');  
-                    if (currentKP >= 1) parts.push(currentKP.toFixed(1) + ' KP');  
-                    if (currentImdb >= 1) parts.push(currentImdb.toFixed(1) + ' IMDB');  
-                    if (genreLabels.length) parts.push(genreLabels.join(', '));  
-                    if (currentPg) parts.push(currentPg);  
-                    badge5.text(parts.join(' \u2022 '));  
-                    row5.toggle(parts.length > 0);  
+                    var rateParts = [];  
+                    if (tmdbRating >= 1) rateParts.push(tmdbRating.toFixed(1) + ' TMDB');  
+                    if (currentKP >= 1) rateParts.push(currentKP.toFixed(1) + ' KP');  
+                    if (currentImdb >= 1) rateParts.push(currentImdb.toFixed(1) + ' IMDB');  
+                    badgeRate.text(rateParts.join(' \u2022 '));  
+                    badgeRate.toggle(rateParts.length > 0);  
+                    badgeGenre.text(genreLabels.join(', '));  
+                    badgeGenre.toggle(genreLabels.length > 0);  
+                    row5.toggle(rateParts.length > 0 || genreLabels.length > 0);  
                 }  
                 rebuildRow5();  
   
@@ -301,13 +310,17 @@
   
                 pollEl('.rate--kp:not(.hide)', extractRate, function (v) { currentKP = v; rebuildRow5(); }, 0);  
                 pollEl('.rate--imdb:not(.hide)', extractRate, function (v) { currentImdb = v; rebuildRow5(); }, 0);  
-                pollEl('.full-start__pg:not(.hide)', extractText, function (v) { currentPg = v; rebuildRow5(); }, 0);  
+                pollEl('.full-start__pg:not(.hide)', extractText, function (v) { currentPg = v; rebuildRow4(); }, 0);  
   
                 setTimeout(function () {  
                     pollEl('.tag--quality', extractText, function (v) { currentQuality = v; rebuildRow4(); }, 0);  
                 }, 300);  
   
                 // --- title / logo / poster ---  
+                var revealPoster = function () {  
+                    if (posterImg) posterImg.classList.remove('fcm-loading');  
+                };  
+  
                 if (movie.id) {  
                     var rawText = render.find('.full-start-new__title').text().trim();  
                     var split = formatTitle(rawText);  
@@ -317,14 +330,19 @@
                         titleSpan.text(rawText);  
                     }  
   
-                    // Подменяем src только ПОСЛЕ того, как Lampa выставила свой —  
-                    // иначе poster.js перезапишет наш постер при повторном входе.  
+                    // Подменяем src только ПОСЛЕ того, как Lampa выставила свой,  
+                    // и показываем картинку только после её загрузки.  
                     var applyPoster = function (url, attempt) {  
-                        if (currentToken !== token || attempt > 20) return;  
-                        var img = render.find('.full--poster')[0];  
-                        if (img && img.src) {  
-                            img.src = url;  
-                            img.style.opacity = '';  
+                        if (currentToken !== token || attempt > 20) {  
+                            if (attempt > 20) revealPoster();  
+                            return;  
+                        }  
+                        if (posterImg && posterImg.src) {  
+                            posterImg.onload = revealPoster;  
+                            posterImg.onerror = revealPoster;  
+                            posterImg.src = url;  
+                            // страховка, если onload не сработает  
+                            setTimeout(revealPoster, 3000);  
                         } else {  
                             setTimeout(function () { applyPoster(url, attempt + 1); }, 200);  
                         }  
@@ -333,6 +351,7 @@
                     var applyImages = function (cached) {  
                         if (cached.logo) titleSpan.html('<img class="fcm-logo" src="' + cached.logo + '" alt="">');  
                         if (cached.poster) applyPoster(cached.poster, 0);  
+                        else revealPoster(); // своей картинки нет — показываем стандартный фон  
                     };  
   
                     var cacheKey = (isTv ? 'tv' : 'movie') + '_' + movie.id;  
@@ -353,8 +372,10 @@
                                     (movie.backdrop_path ? Lampa.TMDB.image('t/p/original' + movie.backdrop_path) : null)  
                             };  
                             applyImages(imgCache[cacheKey]);  
-                        }, function () {}, false, { cache: { life: 1440 } });  
+                        }, function () { revealPoster(); }, false, { cache: { life: 1440 } });  
                     }  
+                } else {  
+                    revealPoster();  
                 }  
             }, 0);  
         });  
