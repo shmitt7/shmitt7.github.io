@@ -70,19 +70,13 @@
         return el;  
     }  
   
-    // выбор постера: сначала без текста (iso_639_1 === null), затем ru  
+    // только textless-постеры (iso_639_1 === null); ru не берём — название на постере  
+    // будет конфликтовать с логотипом  
     function pickPoster(posters) {  
-        var textless = [], ru = [];  
-        (posters || []).forEach(function (p) {  
-            if (!p.file_path || p.file_path.slice(-4) === '.svg') return;  
-            if (p.iso_639_1 === null) textless.push(p);  
-            else if (p.iso_639_1 === 'ru') ru.push(p);  
-        });  
-        var byVotes = function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); };  
-        textless.sort(byVotes);  
-        ru.sort(byVotes);  
-        var best = textless[0] || ru[0];  
-        return best ? Lampa.TMDB.image('t/p/original' + best.file_path) : null;  
+        var textless = (posters || []).filter(function (p) {  
+            return p.file_path && p.file_path.slice(-4) !== '.svg' && p.iso_639_1 === null;  
+        }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
+        return textless.length ? Lampa.TMDB.image('t/p/original' + textless[0].file_path) : null;  
     }  
   
     function pickLogo(logos) {  
@@ -174,6 +168,19 @@
                     var lastEpisode = movie.last_episode_to_air;  
                     var currentSeason = lastEpisode ? lastEpisode.season_number : 0;  
                     var totalSeasons = movie.number_of_seasons || 0;  
+                    var totalEpisodes = movie.number_of_episodes || 0;  
+  
+                    // сколько серий уже вышло: полные сезоны до текущего + серии текущего  
+                    var airedTotal = 0;  
+                    if (movie.seasons && lastEpisode) {  
+                        for (var si = 0; si < movie.seasons.length; si++) {  
+                            var season = movie.seasons[si];  
+                            if (season.season_number > 0 && season.season_number < currentSeason) {  
+                                airedTotal += season.episode_count || 0;  
+                            }  
+                        }  
+                        airedTotal += lastEpisode.episode_number || 0;  
+                    }  
   
                     // следующая серия — считаем сами, .tag--episode в новом шаблоне нет  
                     var hasNextEpisode = false;  
@@ -197,8 +204,9 @@
                         parts.push(Lampa.Lang.translate('title_seasons') + ': ' +  
                             (currentSeason > 0 && currentSeason < totalSeasons ? currentSeason + '/' + totalSeasons : totalSeasons));  
                     }  
-                    if (movie.number_of_episodes) {  
-                        parts.push(Lampa.Lang.translate('title_episodes') + ': ' + movie.number_of_episodes);  
+                    if (totalEpisodes > 0) {  
+                        parts.push(Lampa.Lang.translate('title_episodes') + ': ' +  
+                            (airedTotal > 0 && airedTotal < totalEpisodes ? airedTotal + '/' + totalEpisodes : totalEpisodes));  
                     }  
                     if (parts.length) rowStatus.append($('<span class="fcm-badge"></span>').text(parts.join(' \u2022 ')));  
                 } else if (movie.status && movie.status.toLowerCase() !== 'released') {  
@@ -309,14 +317,22 @@
                         titleSpan.text(rawText);  
                     }  
   
-                    var posterImg = render.find('.full--poster')[0];  
+                    // Подменяем src только ПОСЛЕ того, как Lampa выставила свой —  
+                    // иначе poster.js перезапишет наш постер при повторном входе.  
+                    var applyPoster = function (url, attempt) {  
+                        if (currentToken !== token || attempt > 20) return;  
+                        var img = render.find('.full--poster')[0];  
+                        if (img && img.src) {  
+                            img.src = url;  
+                            img.style.opacity = '';  
+                        } else {  
+                            setTimeout(function () { applyPoster(url, attempt + 1); }, 200);  
+                        }  
+                    };  
   
                     var applyImages = function (cached) {  
                         if (cached.logo) titleSpan.html('<img class="fcm-logo" src="' + cached.logo + '" alt="">');  
-                        if (cached.poster && posterImg) {  
-                            posterImg.src = cached.poster;  
-                            posterImg.style.opacity = ''; // сброс параллакс-затухания  
-                        }  
+                        if (cached.poster) applyPoster(cached.poster, 0);  
                     };  
   
                     var cacheKey = (isTv ? 'tv' : 'movie') + '_' + movie.id;  
@@ -332,7 +348,9 @@
                             if (Object.keys(imgCache).length > 200) imgCache = {};  
                             imgCache[cacheKey] = {  
                                 logo: pickLogo(data.logos),  
-                                poster: pickPoster(data.posters)  
+                                // нет textless-постера -> фон в оригинальном качестве  
+                                poster: pickPoster(data.posters) ||  
+                                    (movie.backdrop_path ? Lampa.TMDB.image('t/p/original' + movie.backdrop_path) : null)  
                             };  
                             applyImages(imgCache[cacheKey]);  
                         }, function () {}, false, { cache: { life: 1440 } });  
