@@ -2,7 +2,7 @@
     if (window.fullCardMobile) return;  
     window.fullCardMobile = true;  
   
-    var logoCache = {};  
+    var imgCache = {}; // key -> {logo: url|null, poster: url|null}  
     var network = new Lampa.Reguest();  
   
     var FORMAT_PATTERNS = [': ', ' - ', ' \u2013', ' \u2014'];  
@@ -70,6 +70,28 @@
         return el;  
     }  
   
+    // выбор постера: сначала без текста (iso_639_1 === null), затем ru  
+    function pickPoster(posters) {  
+        var textless = [], ru = [];  
+        (posters || []).forEach(function (p) {  
+            if (!p.file_path || p.file_path.slice(-4) === '.svg') return;  
+            if (p.iso_639_1 === null) textless.push(p);  
+            else if (p.iso_639_1 === 'ru') ru.push(p);  
+        });  
+        var byVotes = function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); };  
+        textless.sort(byVotes);  
+        ru.sort(byVotes);  
+        var best = textless[0] || ru[0];  
+        return best ? Lampa.TMDB.image('t/p/original' + best.file_path) : null;  
+    }  
+  
+    function pickLogo(logos) {  
+        var ru = (logos || []).filter(function (l) {  
+            return l.file_path && l.file_path.slice(-4) !== '.svg' && l.iso_639_1 === 'ru';  
+        }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
+        return ru.length ? Lampa.TMDB.image('t/p/original' + ru[0].file_path) : null;  
+    }  
+  
     var styleEl = null;  
   
     function applyThemeStyle(gradientPercent) {  
@@ -86,6 +108,7 @@
   
         styleEl.textContent =  
             'body.fcm--open .full-start-new__poster{position:relative!important;overflow:hidden!important;padding-bottom:150%!important;background:transparent!important;}' +  
+            'body.fcm--open .full-start-new__img{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:cover!important;}' +  
             'body.fcm--open .full-start-new__poster::after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;height:' + gp + '%!important;' +  
             'background:linear-gradient(to bottom,rgba(' + baseRgb + ',0) 0%,rgba(' + baseRgb + ',1) 100%)!important;pointer-events:none!important;z-index:1!important;}' +  
             'body.fcm--open .full-start-new__right{position:relative!important;z-index:2!important;border-radius:0!important;background:transparent!important;padding-top:0.6em!important;' +  
@@ -152,7 +175,22 @@
                     var currentSeason = lastEpisode ? lastEpisode.season_number : 0;  
                     var totalSeasons = movie.number_of_seasons || 0;  
   
-                    if (movie.status && !(movie.status === 'Returning Series' && movie.next_episode_to_air)) {  
+                    // следующая серия — считаем сами, .tag--episode в новом шаблоне нет  
+                    var hasNextEpisode = false;  
+                    var nextEpisode = movie.next_episode_to_air;  
+                    if (nextEpisode && nextEpisode.air_date) {  
+                        var daysLeft = Math.ceil((Lampa.Utils.parseToDate(nextEpisode.air_date).getTime() - Date.now()) / 86400000);  
+                        if (daysLeft > 0) {  
+                            hasNextEpisode = true;  
+                            rowNextEpisode.append($('<span class="fcm-badge"></span>').text(  
+                                Lampa.Lang.translate('full_next_episode') + ': ' +  
+                                Lampa.Utils.parseTime(nextEpisode.air_date).short + ' / ' +  
+                                Lampa.Lang.translate('full_episode_days_left') + ': ' + daysLeft  
+                            ));  
+                        }  
+                    }  
+  
+                    if (movie.status && !(movie.status === 'Returning Series' && hasNextEpisode)) {  
                         parts.push(tvStatusLabel(movie.status));  
                     }  
                     if (totalSeasons > 0) {  
@@ -169,7 +207,7 @@
                     rowStatus.append($('<span class="fcm-badge"></span>').text(mparts.join(' \u2022 ')));  
                 }  
   
-                // --- info row (year, runtime, countries, quality) ---  
+                // --- info row ---  
                 var relise = (movie.release_date || movie.first_air_date || '') + '';  
                 var infoParts = [];  
                 if (relise) infoParts.push(relise.slice(0, 4));  
@@ -256,15 +294,12 @@
                 pollEl('.rate--kp:not(.hide)', extractRate, function (v) { currentKP = v; rebuildRow5(); }, 0);  
                 pollEl('.rate--imdb:not(.hide)', extractRate, function (v) { currentImdb = v; rebuildRow5(); }, 0);  
                 pollEl('.full-start__pg:not(.hide)', extractText, function (v) { currentPg = v; rebuildRow5(); }, 0);  
-                pollEl('.tag--episode:not(.hide)', extractText, function (v) {  
-                    rowNextEpisode.append($('<span class="fcm-badge"></span>').text(v));  
-                }, 0);  
   
                 setTimeout(function () {  
                     pollEl('.tag--quality', extractText, function (v) { currentQuality = v; rebuildRow4(); }, 0);  
                 }, 300);  
   
-                // --- title / logo ---  
+                // --- title / logo / poster ---  
                 if (movie.id) {  
                     var rawText = render.find('.full-start-new__title').text().trim();  
                     var split = formatTitle(rawText);  
@@ -274,23 +309,32 @@
                         titleSpan.text(rawText);  
                     }  
   
-                    var cacheKey = (isTv ? 'tv' : 'movie') + '_' + movie.id;  
-                    var applyLogo = function (url) {  
-                        titleSpan.html('<img class="fcm-logo" src="' + url + '" alt="">');  
+                    var posterImg = render.find('.full--poster')[0];  
+  
+                    var applyImages = function (cached) {  
+                        if (cached.logo) titleSpan.html('<img class="fcm-logo" src="' + cached.logo + '" alt="">');  
+                        if (cached.poster && posterImg) {  
+                            posterImg.src = cached.poster;  
+                            posterImg.style.opacity = ''; // сброс параллакс-затухания  
+                        }  
                     };  
   
-                    if (logoCache[cacheKey] !== undefined) {  
-                        if (logoCache[cacheKey]) applyLogo(logoCache[cacheKey]);  
+                    var cacheKey = (isTv ? 'tv' : 'movie') + '_' + movie.id;  
+  
+                    if (imgCache[cacheKey] !== undefined) {  
+                        applyImages(imgCache[cacheKey]);  
                     } else {  
-                        var logoUrl = Lampa.TMDB.api(cacheKey.replace('_', '/') + '/images?api_key=' + Lampa.TMDB.key() + '&language=ru&include_image_language=ru');  
-                        network.silent(logoUrl, function (data) {  
+                        var imagesUrl = Lampa.TMDB.api(cacheKey.replace('_', '/') +  
+                            '/images?api_key=' + Lampa.TMDB.key() + '&language=ru&include_image_language=ru,null');  
+  
+                        network.silent(imagesUrl, function (data) {  
                             if (currentToken !== token) return;  
-                            var logos = (data.logos || []).filter(function (l) {  
-                                return l.file_path && l.file_path.slice(-4) !== '.svg' && l.iso_639_1 === 'ru';  
-                            }).sort(function (a, b) { return b.vote_average - a.vote_average; });  
-                            if (Object.keys(logoCache).length > 200) logoCache = {};  
-                            logoCache[cacheKey] = logos.length ? Lampa.TMDB.image('t/p/original' + logos[0].file_path) : null;  
-                            if (logoCache[cacheKey]) applyLogo(logoCache[cacheKey]);  
+                            if (Object.keys(imgCache).length > 200) imgCache = {};  
+                            imgCache[cacheKey] = {  
+                                logo: pickLogo(data.logos),  
+                                poster: pickPoster(data.posters)  
+                            };  
+                            applyImages(imgCache[cacheKey]);  
                         }, function () {}, false, { cache: { life: 1440 } });  
                     }  
                 }  
