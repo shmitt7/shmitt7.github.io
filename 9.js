@@ -10,17 +10,19 @@
                 set: function () {}  
             });  
         } catch (e) {}  
-        var cub = Lampa.Api.sources.cub;  
-        var tmdb = Lampa.Api.sources.tmdb;  
-        var cubFull = cub.full;  
-        cub.full = function (params, oncomplete, onerror) {  
-            var fallback = function () {  
-                tmdb.full(params, oncomplete, onerror);  
+        var origFull = Lampa.Api.full;  
+        Lampa.Api.full = function (params, oncomplete, onerror) {  
+            var retry = function () {  
+                var p = Object.assign({}, params, { source: 'tmdb' });  
+                origFull.call(Lampa.Api, p, oncomplete, onerror);  
             };  
-            cubFull.call(cub, params, function (data) {  
-                if (!data || !data.movie || data.movie.blocked) fallback();  
+            origFull.call(Lampa.Api, params, function (data) {  
+                if (data && data.movie && data.movie.blocked) retry();  
                 else oncomplete(data);  
-            }, fallback);  
+            }, function (status) {  
+                if (status && status.blocked) retry();  
+                else onerror(status);  
+            });  
         };  
     }  
     if (window.appready) start();  
