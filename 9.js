@@ -4,8 +4,9 @@
     var BATCH_DELAY = 30;  
     var WAIT_TICK = 250;  
     var WAIT_TIMEOUT = 10000;  
+    var CACHE_LIMIT = 200;  
     var CACHE_LIFE = 1440;  
-    var CSS =  
+    document.head.insertAdjacentHTML('beforeend', '<style>' +  
         '.card[data-list-card]{height:auto!important}' +  
         '.card[data-list-card] .card__view{margin-bottom:0!important}' +  
         '.card[data-list-card] .card__title{display:none!important}' +  
@@ -18,31 +19,31 @@
         '.card__icons-inner{background:none!important;border-radius:0!important;flex-direction:column!important}' +  
         '.card__icons-inner>.card__icon{margin-bottom:0.2em}' +  
         '.card__icon{filter:drop-shadow(0 1px 4px rgba(0,0,0,1)) drop-shadow(0 0 8px rgba(0,0,0,0.9))!important}' +  
-        '.cs-overlay{position:absolute;left:0;right:0;bottom:0;padding:0.3em 0.3em 0.15em 0.3em;background:rgb(40,40,40);border-radius:0.5em 0.5em 1em 1em;box-shadow:0 0.3em 0.6em rgba(0,0,0,0.55),0 0.05em 0.15em rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.08);z-index:1;pointer-events:none;display:flex;flex-direction:column}' +  
-        '.cs-overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:0.1em;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;word-break:normal;overflow-wrap:break-word;padding-bottom:0.08em}' +  
-        '.card--wide .cs-overlay-title{font-size:1.2em;-webkit-line-clamp:1;line-clamp:1}' +  
-        '.cs-status-row{display:flex;align-items:baseline;margin-bottom:0.1em;line-height:1;overflow:hidden;white-space:nowrap;min-width:0}' +  
-        '.cs-status-row:empty{display:none}' +  
-        '.cs-status-row .card__status{position:static!important;left:auto!important;top:auto!important;bottom:auto!important;background:none!important;padding:0!important;border-radius:0!important;font-size:0.9em!important;display:flex!important;align-items:baseline!important;pointer-events:none;white-space:nowrap}' +  
-        '.cs-status-row .card__status .tvs-icon{font-size:1.1em;margin-right:0.2em;flex-shrink:0}' +  
-        '.cs-status-row .card__status .tvs-text{font-size:0.9em;font-weight:500;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:1;min-width:0}' +  
-        '.cs-badge{display:flex;flex-wrap:nowrap;align-items:center;line-height:1;width:100%;overflow:hidden;margin-top:auto}' +  
-        '.cs-badge-year{font-size:0.9em;line-height:1;color:#aaa;flex-shrink:0}' +  
-        '.cs-badge-genre,.cs-badge .card__type{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:0.4em;color:#aaa;line-height:1;font-size:0.9em}' +  
-        '.cs-badge-year+.cs-badge-genre::before,.cs-badge-year+.card__type::before{content:none}' +  
-        '.cs-badge .card__type{position:static!important;top:auto!important;left:auto!important;background:none!important;padding:0!important;border-radius:0!important;font-size:0.9em!important;line-height:1!important;color:#aaa!important}' +  
-        '.cs-badge-right{display:flex;align-items:center;flex-shrink:0;margin-left:auto}' +  
-        '.cs-badge-right>*+*{margin-left:0.4em}' +  
-        '.cs-badge-right .card__quality{position:static!important;left:auto!important;bottom:auto!important;padding:0!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;border-radius:0!important}' +  
-        '.cs-badge-right .card__quality>div{display:inline}' +  
-        '.cs-badge-right .card__vote{position:static!important;right:auto!important;bottom:auto!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;padding:0!important;border-radius:0!important}' +  
+        '.card__overlay{position:absolute;left:0;right:0;bottom:0;padding:0.3em 0.3em 0.15em 0.3em;background:rgb(40,40,40);border-radius:0.5em 0.5em 1em 1em;box-shadow:0 0.3em 0.6em rgba(0,0,0,0.55), 0 0.05em 0.15em rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.08);z-index:1;pointer-events:none;display:flex;flex-direction:column}' +  
+        '.card__overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:0.1em;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;word-break:normal;overflow-wrap:break-word;padding-bottom:0.08em}' +  
+        '.card--wide .card__overlay-title{font-size:1.2em;-webkit-line-clamp:1;line-clamp:1}' +  
+        '.card__status-row{display:flex;align-items:baseline;margin-bottom:0.1em;line-height:1;overflow:hidden;white-space:nowrap;min-width:0}' +  
+        '.card__status-row:empty{display:none}' +  
+        '.card__status-row .card__status{position:static!important;left:auto!important;top:auto!important;bottom:auto!important;background:none!important;padding:0!important;border-radius:0!important;font-size:0.9em!important;display:flex!important;align-items:baseline!important;pointer-events:none;white-space:nowrap}' +  
+        '.card__status-row .card__status .tvs-icon{font-size:1.1em;margin-right:0.2em;flex-shrink:0}' +  
+        '.card__status-row .card__status .tvs-text{font-size:0.9em;font-weight:500;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:1;min-width:0}' +  
+        '.card__badge{display:flex;flex-wrap:nowrap;align-items:center;line-height:1;width:100%;overflow:hidden;margin-top:auto}' +  
+        '.card__badge-year{font-size:0.9em;line-height:1;color:#aaa;flex-shrink:0}' +  
+        '.card__badge-genre,.card__badge .card__type{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:0.4em;color:#aaa;line-height:1;font-size:0.9em}' +  
+        '.card__badge-year+.card__badge-genre::before,.card__badge-year+.card__type::before{content:none}' +  
+        '.card__badge .card__type{position:static!important;top:auto!important;left:auto!important;background:none!important;padding:0!important;border-radius:0!important;font-size:0.9em!important;line-height:1!important;color:#aaa!important}' +  
+        '.card__badge-right{display:flex;align-items:center;flex-shrink:0;margin-left:auto}' +  
+        '.card__badge-right>*+*{margin-left:0.4em}' +  
+        '.card__badge-right .card__quality{position:static!important;left:auto!important;bottom:auto!important;padding:0!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;border-radius:0!important}' +  
+        '.card__badge-right .card__quality>div{display:inline}' +  
+        '.card__badge-right .card__vote{position:static!important;right:auto!important;bottom:auto!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;padding:0!important;border-radius:0!important}' +  
         '.card__status,.card__type,.card__quality,.card__vote{visibility:hidden!important}' +  
-        '.cs-status-row .card__status,.cs-badge .card__type,.cs-badge-right .card__quality,.cs-badge-right .card__vote{visibility:visible!important}' +  
+        '.card__status-row .card__status,.card__badge .card__type,.card__badge-right .card__quality,.card__badge-right .card__vote{visibility:visible!important}' +  
         '.card__type--movie{background:#1565C0!important;color:#fff!important}' +  
-        '.card__status{position:absolute;left:-0.8em;top:3.5em;padding:0.4em;background:rgba(0,0,0,0.8);border-radius:0.3em;font-size:0.8em;display:flex;align-items:baseline;line-height:1;z-index:1;pointer-events:none;white-space:nowrap}' +  
+        '.card__status{position:absolute;left:-0.8em;top:3.5em;padding:0.4em 0.4em;background:rgba(0,0,0,0.8);border-radius:0.3em;font-size:0.8em;display:flex;align-items:baseline;line-height:1;z-index:1;pointer-events:none;white-space:nowrap}' +  
         '.card__status .tvs-icon{font-size:1.2em;margin-right:0.3em;transform:translateY(0.05em)}' +  
-        '.card__status .tvs-text{font-size:1em;font-weight:600;color:#fff;letter-spacing:0.03em;line-height:1}';  
-    document.head.insertAdjacentHTML('beforeend', '<style>' + CSS + '</style>');  
+        '.card__status .tvs-text{font-size:1em;font-weight:600;color:#ffffff;letter-spacing:0.03em;line-height:1}' +  
+    '</style>');  
     var pendingCards = [];  
     var pendingTimer = null;  
     var waitingCards = [];  
@@ -50,7 +51,7 @@
     var intersectionObserver = null;  
     var mutationObserver = null;  
     var destroyed = false;  
-    var statusCache = Lampa.Storage.cache('cardstyler_status', 200, {});  
+    var statusCache = {};  
     var network = new Lampa.Reguest();  
     var allGenres = {  
         28:'Боевик',12:'Приключения',35:'Комедия',80:'Криминал',  
@@ -75,9 +76,9 @@
         el.textContent = text.slice(0, best).replace(/\s+$/, '') + '...';  
     }  
     function relocateExisting(card) {  
-        var statusRow = card.querySelector('.cs-status-row');  
-        var badge = card.querySelector('.cs-badge');  
-        var badgeRight = card.querySelector('.cs-badge-right');  
+        var statusRow = card.querySelector('.card__status-row');  
+        var badge = card.querySelector('.card__badge');  
+        var badgeRight = card.querySelector('.card__badge-right');  
         if (!statusRow || !badge || !badgeRight) return;  
         var status = card.querySelector('.card__status');  
         var type = card.querySelector('.card__type');  
@@ -90,69 +91,82 @@
         }  
         if (vote && vote.parentNode !== badgeRight) badgeRight.appendChild(vote);  
     }  
+    function getTitle(card) {  
+        var data = card.card_data || {};  
+        var titleEl = card.querySelector('.card__title');  
+        return data.title || data.name || (titleEl ? titleEl.textContent : '') || '';  
+    }  
+    function getYear(card) {  
+        var data = card.card_data || {};  
+        var year = ((data.release_date || data.first_air_date || data.release_year || '') + '').slice(0, 4);  
+        if (!year) {  
+            var ageEl = card.querySelector('.card__age');  
+            if (ageEl) year = (ageEl.textContent.match(/\d{4}/) || [''])[0];  
+        }  
+        return year;  
+    }  
     function processOverlay(card) {  
         var view = card.querySelector('.card__view');  
-        if (!view || view.querySelector('.cs-overlay')) return;  
+        if (!view || view.querySelector('.card__overlay')) return;  
         var icons = card.querySelector('.card__icons');  
         if (icons) {  
             icons.style.cssText = 'top:0.5em;left:auto;right:0.5em;justify-content:flex-end;';  
             var iconsInner = icons.querySelector('.card__icons-inner');  
             if (iconsInner) iconsInner.style.cssText = 'background:none;border-radius:0;flex-direction:column;';  
         }  
-        var data = card.card_data || {};  
-        var titleEl = card.querySelector('.card__title');  
-        var title = data.title || data.name || (titleEl ? titleEl.textContent : '') || '';  
-        var year = ((data.release_date || data.first_air_date || data.release_year || '') + '').slice(0, 4);  
-        if (!year) {  
-            var ageEl = card.querySelector('.card__age');  
-            if (ageEl) year = (ageEl.textContent.match(/\d{4}/) || [''])[0];  
-        }  
         var overlay = document.createElement('div');  
-        overlay.className = 'cs-overlay';  
+        overlay.className = 'card__overlay';  
         var overlayTitle = document.createElement('div');  
-        overlayTitle.className = 'cs-overlay-title';  
+        overlayTitle.className = 'card__overlay-title';  
         overlay.appendChild(overlayTitle);  
         var statusRow = document.createElement('div');  
-        statusRow.className = 'cs-status-row';  
+        statusRow.className = 'card__status-row';  
         overlay.appendChild(statusRow);  
         var badge = document.createElement('div');  
-        badge.className = 'cs-badge';  
+        badge.className = 'card__badge';  
+        var year = getYear(card);  
         if (year) {  
             var yearEl = document.createElement('span');  
-            yearEl.className = 'cs-badge-year';  
+            yearEl.className = 'card__badge-year';  
             yearEl.textContent = year;  
             badge.appendChild(yearEl);  
         }  
         var badgeRight = document.createElement('div');  
-        badgeRight.className = 'cs-badge-right';  
+        badgeRight.className = 'card__badge-right';  
         badge.appendChild(badgeRight);  
         overlay.appendChild(badge);  
         view.appendChild(overlay);  
+        var title = getTitle(card);  
         if (title) fillClampedTitle(overlayTitle, title);  
         else overlayTitle.style.display = 'none';  
         relocateExisting(card);  
     }  
+    function getLabel(d) {  
+        if (!d || d.profile_path !== undefined || d.known_for_department) return '';  
+        var isTv = !!d.name;  
+        var ids = Array.isArray(d.genres) ? d.genres.map(function(g) { return (g && typeof g === 'object') ? g.id : g; }) : (d.genre_ids || []);  
+        var isAnimation = ids.indexOf(16) !== -1;  
+        if (isAnimation && d.original_language === 'ja') return 'Аниме';  
+        if (ids.indexOf(10763) !== -1) return 'Новости';  
+        if (ids.indexOf(10767) !== -1) return 'Ток-шоу';  
+        if (ids.indexOf(10764) !== -1) return 'Реалити-шоу';  
+        if (ids.indexOf(99) !== -1) return 'Документальный';  
+        if (ids.indexOf(10766) !== -1) return 'Мыльная опера';  
+        if (isAnimation) return isTv ? 'Мультсериал' : 'Мультфильм';  
+        return allGenres[ids[0]] || (isTv ? 'Сериал' : 'Фильм');  
+    }  
     function processLabel(card) {  
-        if (card._labelDone) return;  
-        var data = card.card_data;  
-        if (!data) return;  
-        card._labelDone = true;  
+        if (!card.card_data) return;  
+        [].forEach.call(card.querySelectorAll('.card__type'), function(el) { if (el.textContent === 'TV') el.remove(); });  
+        if (card.querySelector('.card__type')) return;  
         var view = card.querySelector('.card__view');  
         if (!view) return;  
-        var isTV = !!(data.original_name || data.first_air_date);  
-        var typeEl = document.createElement('div');  
-        typeEl.className = 'card__type' + (isTV ? '' : ' card__type--movie');  
-        typeEl.textContent = isTV ? 'Сериал' : 'Фильм';  
-        view.appendChild(typeEl);  
-        var genreIds = data.genre_ids || [];  
-        for (var i = 0; i < genreIds.length; i++) {  
-            if (allGenres[genreIds[i]]) {  
-                var genreEl = document.createElement('span');  
-                genreEl.className = 'cs-badge-genre';  
-                genreEl.textContent = allGenres[genreIds[i]];  
-                view.appendChild(genreEl);  
-                break;  
-            }  
+        var label = getLabel(card.card_data);  
+        if (label) {  
+            var el = document.createElement('div');  
+            el.className = 'card__type ' + (card.card_data.name ? 'card__type--tv' : 'card__type--movie');  
+            el.textContent = label;  
+            view.appendChild(el);  
         }  
     }  
     function daysUntil(dateStr) {  
@@ -164,32 +178,27 @@
         return Math.round((time - today.getTime()) / 86400000);  
     }  
     function formatDateLabel(dateStr) {  
+        if (!dateStr) return null;  
+        var parts = dateStr.split('-');  
+        if (parts.length === 1 && parts[0].length === 4) return parts[0];  
+        if (parts.length === 2) return parts[1] + '.' + parts[0].slice(2);  
         var days = daysUntil(dateStr);  
-        if (days < 0) return null;  
-        if (days === 0) return 'Сегодня';  
-        if (days === 1) return 'Завтра';  
-        if (days <= 7) return 'Через ' + days + 'дн.';  
-        return null;  
+        if (days <= 0) return null;  
+        if (days <= 30) return 'Премьера ' + days + 'дн.';  
+        return parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
     function formatPremiereLabel(dateStr) {  
         if (!dateStr) return 'Премьера';  
-        var days = daysUntil(dateStr);  
-        if (days === 0) return 'Премьера сегодня';  
-        if (days === 1) return 'Премьера завтра';  
-        if (days > 0 && days <= 30) return 'Премьера ' + days + 'дн.';  
         var parts = dateStr.split('-');  
-        if (parts.length < 3) return 'Премьера';  
+        if (parts.length === 1 && parts[0].length === 4) return 'Премьера ' + parts[0];  
+        if (parts.length === 2) return 'Премьера ' + parts[1] + '.' + parts[0].slice(2);  
+        var days = daysUntil(dateStr);  
+        if (days > 0 && days <= 30) return 'Премьера ' + days + 'дн.';  
         return 'Премьера ' + parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
     function formatYearLabel(dateStr) {  
-        return dateStr ? dateStr.split('-')[0] : null;  
-    }  
-    function plannedLabel(dateStr) {  
-        var year = formatYearLabel(dateStr);  
-        return { text: 'Запланировано' + (year ? ' ' + year : ''), icon: '❱', color: '#E040FB' };  
-    }  
-    function productionLabel(dateStr) {  
-        return { text: formatPremiereLabel(dateStr), icon: '✦', color: '#E040FB' };  
+        if (!dateStr) return null;  
+        return dateStr.split('-')[0];  
     }  
     function buildEpisodeText(info) {  
         var last = info.last_episode_to_air;  
@@ -225,10 +234,16 @@
         var episodeText = buildEpisodeText(info);  
         if (!last) {  
             if (status === 'Returning Series') {  
-                return { text: formatDateLabel(info.first_air_date) || 'Онгоинг', icon: '▶', color: '#00E676' };  
+                var dateLabel = formatDateLabel(info.first_air_date);  
+                return { text: dateLabel || 'Онгоинг', icon: '▶', color: '#00E676' };  
             }  
-            if (status === 'In Production') return productionLabel(info.first_air_date);  
-            if (status === 'Planned') return plannedLabel(info.first_air_date);  
+            if (status === 'In Production') {  
+                return { text: formatPremiereLabel(info.first_air_date), icon: '✦', color: '#E040FB' };  
+            }  
+            if (status === 'Planned') {  
+                var year = formatYearLabel(info.first_air_date);  
+                return { text: 'Запланировано' + (year ? ' ' + year : ''), icon: '❱', color: '#E040FB' };  
+            }  
             if (status === 'Ended') return { text: 'Завершён', icon: '✔', color: '#FFD740' };  
             if (status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
             if (status === 'Pilot') return { text: 'Пилот', icon: '✔', color: '#FFD740' };  
@@ -236,14 +251,21 @@
         }  
         if (status === 'Returning Series') {  
             var nextDays = (next && next.air_date) ? daysUntil(next.air_date) : 999;  
-            if (nextDays >= 0 && nextDays <= 8) return { text: episodeText, icon: '▶', color: '#00E676' };  
+            if (nextDays >= 0 && nextDays <= 8) {  
+                return { text: episodeText, icon: '▶', color: '#00E676' };  
+            }  
             return { text: episodeText, icon: '⏯︎', color: '#40C4FF' };  
         }  
         if (status === 'Ended') return { text: episodeText, icon: '✔', color: '#FFD740' };  
         if (status === 'Canceled') return { text: episodeText, icon: '✘', color: '#FF5252' };  
         if (status === 'Pilot') return { text: 'Пилот', icon: '✔', color: '#FFD740' };  
-        if (status === 'In Production') return productionLabel(info.first_air_date);  
-        if (status === 'Planned') return plannedLabel(info.first_air_date);  
+        if (status === 'In Production') {  
+            return { text: formatPremiereLabel(info.first_air_date), icon: '✦', color: '#E040FB' };  
+        }  
+        if (status === 'Planned') {  
+            var year2 = formatYearLabel(info.first_air_date);  
+            return { text: 'Запланировано' + (year2 ? ' ' + year2 : ''), icon: '❱', color: '#E040FB' };  
+        }  
         return { text: episodeText, icon: '⏯︎', color: '#40C4FF' };  
     }  
     function getMovieLabelInfo(info) {  
@@ -253,8 +275,14 @@
             var year = formatYearLabel(releaseDate);  
             return { text: 'По слухам' + (year ? ' ' + year : ''), icon: '❱', color: '#E040FB' };  
         }  
-        if (status === 'Planned') return plannedLabel(releaseDate);  
-        if (status === 'In Production' || status === 'Post Production') return productionLabel(releaseDate);  
+        if (status === 'Planned') {  
+            var year2 = formatYearLabel(releaseDate);  
+            return { text: 'Запланировано' + (year2 ? ' ' + year2 : ''), icon: '❱', color: '#E040FB' };  
+        }  
+        if (status === 'In Production' || status === 'Post Production') {  
+            return { text: formatPremiereLabel(releaseDate), icon: '✦', color: '#E040FB' };  
+        }  
+        if (status === 'Released') return null;  
         if (status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
         return null;  
     }  
@@ -274,12 +302,22 @@
         label.appendChild(textSpan);  
         viewElem.appendChild(label);  
     }  
+    function applyLabel(cardElem, info, isTV) {  
+        if (destroyed || cardElem._tvsDone) return;  
+        cardElem._tvsDone = true;  
+        var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
+        var cacheKey = (isTV ? 'tv' : 'movie') + '_' + info.id;  
+        if (Object.keys(statusCache).length > CACHE_LIMIT) statusCache = {};  
+        statusCache[cacheKey] = labelInfo || null;  
+        if (!labelInfo || !labelInfo.text) return;  
+        renderStatusLabel(cardElem, labelInfo);  
+    }  
+    function isPersonCard(data) {  
+        return !!(data.known_for_department !== undefined || (data.profile_path && !data.poster_path && !data.backdrop_path));  
+    }  
     function loadCardStatus(cardElem, data) {  
         if (destroyed || cardElem._tvsDone) return;  
-        if (data.known_for_department !== undefined || (data.profile_path && !data.poster_path && !data.backdrop_path)) {  
-            cardElem._tvsDone = true;  
-            return;  
-        }  
+        if (isPersonCard(data)) { cardElem._tvsDone = true; return; }  
         var isTV = !!(data.original_name || data.first_air_date);  
         var cacheKey = (isTV ? 'tv' : 'movie') + '_' + data.id;  
         if (Object.prototype.hasOwnProperty.call(statusCache, cacheKey)) {  
@@ -288,19 +326,19 @@
             if (cached && cached.text) renderStatusLabel(cardElem, cached);  
             return;  
         }  
-        var endpoint = isTV ? 'tv/' : (data.release_date || data.original_title ? 'movie/' : null);  
-        if (!endpoint) return;  
-        network.silent(  
-            Lampa.TMDB.api(endpoint + data.id + '?api_key=' + Lampa.TMDB.key()),  
-            function(resp) {  
-                if (destroyed || cardElem._tvsDone || !resp || !resp.id) return;  
-                cardElem._tvsDone = true;  
-                var labelInfo = isTV ? getTVLabelInfo(resp) : getMovieLabelInfo(resp);  
-                statusCache[cacheKey] = labelInfo || null;  
-                if (labelInfo && labelInfo.text) renderStatusLabel(cardElem, labelInfo);  
-            },  
-            function() {}, false, { cache: { life: CACHE_LIFE } }  
-        );  
+        if (isTV) {  
+            network.silent(  
+                Lampa.TMDB.api('tv/' + data.id + '?api_key=' + Lampa.TMDB.key()),  
+                function(resp) { if (resp && resp.id) applyLabel(cardElem, resp, true); },  
+                function() {}, false, { cache: { life: CACHE_LIFE } }  
+            );  
+        } else if (data.release_date || data.original_title) {  
+            network.silent(  
+                Lampa.TMDB.api('movie/' + data.id + '?api_key=' + Lampa.TMDB.key()),  
+                function(resp) { if (resp && resp.id) applyLabel(cardElem, resp, false); },  
+                function() {}, false, { cache: { life: CACHE_LIFE } }  
+            );  
+        }  
     }  
     function onCardDataReady(cardElem) {  
         processLabel(cardElem);  
@@ -311,40 +349,50 @@
         cardElem._tvsWait = true;  
         cardElem._tvsWaitSince = Date.now();  
         waitingCards.push(cardElem);  
-        if (waitingTimer) return;  
-        waitingTimer = setInterval(function () {  
-            var now = Date.now();  
-            for (var i = waitingCards.length - 1; i >= 0; i--) {  
-                var card = waitingCards[i];  
-                var expired = destroyed || card._tvsDone || !card.isConnected || now - card._tvsWaitSince > WAIT_TIMEOUT;  
-                if (expired || card.card_data) {  
-                    card._tvsWait = false;  
-                    if (intersectionObserver) intersectionObserver.unobserve(card);  
-                    waitingCards.splice(i, 1);  
-                    if (!expired) onCardDataReady(card);  
+        if (!waitingTimer) {  
+            waitingTimer = setInterval(function () {  
+                var now = Date.now();  
+                for (var i = waitingCards.length - 1; i >= 0; i--) {  
+                    var card = waitingCards[i];  
+                    if (destroyed || card._tvsDone || now - card._tvsWaitSince > WAIT_TIMEOUT) {  
+                        card._tvsWait = false;  
+                        if (intersectionObserver) intersectionObserver.unobserve(card);  
+                        waitingCards.splice(i, 1);  
+                        continue;  
+                    }  
+                    if (card.card_data) {  
+                        card._tvsWait = false;  
+                        if (intersectionObserver) intersectionObserver.unobserve(card);  
+                        waitingCards.splice(i, 1);  
+                        onCardDataReady(card);  
+                    }  
                 }  
-            }  
-            if (!waitingCards.length) {  
-                clearInterval(waitingTimer);  
-                waitingTimer = null;  
-            }  
-        }, WAIT_TICK);  
+                if (!waitingCards.length) {  
+                    clearInterval(waitingTimer);  
+                    waitingTimer = null;  
+                }  
+            }, WAIT_TICK);  
+        }  
     }  
     function observeCardStatus(cardElem) {  
         if (cardElem._tvsAttached) return;  
         cardElem._tvsAttached = true;  
-        if (intersectionObserver) intersectionObserver.observe(cardElem);  
-        else if (cardElem.card_data) onCardDataReady(cardElem);  
-        else queueWaitingCard(cardElem);  
+        if (intersectionObserver) {  
+            intersectionObserver.observe(cardElem);  
+        } else if (cardElem.card_data) {  
+            onCardDataReady(cardElem);  
+        } else {  
+            queueWaitingCard(cardElem);  
+        }  
     }  
     function resetCard(card) {  
-        var overlay = card.querySelector('.cs-overlay');  
+        var overlay = card.querySelector('.card__overlay');  
         if (overlay) overlay.remove();  
-        [].forEach.call(card.querySelectorAll('.card__status,.card__type,.cs-badge-genre'), function(el) { el.remove(); });  
+        [].forEach.call(card.querySelectorAll('.card__status'), function(el) { el.remove(); });  
+        [].forEach.call(card.querySelectorAll('.card__type'), function(el) { el.remove(); });  
         card._tvsDone = false;  
         card._tvsAttached = false;  
         card._tvsWait = false;  
-        card._labelDone = false;  
         delete card.dataset.listCard;  
     }  
     function handleCard(card) {  
@@ -384,7 +432,9 @@
                     var cardElem = entry.target;  
                     if (cardElem._tvsDone) {  
                         intersectionObserver.unobserve(cardElem);  
-                    } else if (cardElem.card_data) {  
+                        continue;  
+                    }  
+                    if (cardElem.card_data) {  
                         intersectionObserver.unobserve(cardElem);  
                         onCardDataReady(cardElem);  
                     } else {  
