@@ -19,6 +19,11 @@
     var lockedSettings = null;  
     var settingsInterval = null;  
     var failedAt = {};  
+    function log(msg) {  
+        try {  
+            if (window.console && console.log) console.log('[anti-dmca] ' + msg);  
+        } catch (e) {}  
+    }  
     function now() {  
         return Date.now();  
     }  
@@ -209,6 +214,7 @@
                 if (err) fail(err);  
                 else ok(json);  
             } catch (e) {  
+                log('callback error: ' + (e && e.message));  
                 if (!err) {  
                     try { fail('exception'); } catch (e2) {}  
                 }  
@@ -264,13 +270,22 @@
                 try {  
                     if (steps[i] === 'end') p.end();  
                     else p[steps[i]](payload);  
-                } catch (err) {}  
+                } catch (err) {  
+                    log('manualSender ' + steps[i] + ' error: ' + (err && err.message));  
+                }  
             }  
         };  
     }  
     function replaceOrBlock(e, data, info) {  
         var key = info.method + '/' + info.id;  
-        if (typeof e.abort !== 'function' || recentlyFailed(key)) {  
+        var label = key + info.sub;  
+        if (typeof e.abort !== 'function') {  
+            log(label + ': no abort() (native request), ' + (info.detail ? 'marking blocked' : 'passing as is'));  
+            if (info.detail) data.blocked = true;  
+            return;  
+        }  
+        if (recentlyFailed(key)) {  
+            log(label + ': proxy recently failed, skipping refetch');  
             if (info.detail) data.blocked = true;  
             return;  
         }  
@@ -278,10 +293,14 @@
         try {  
             send = e.abort();  
         } catch (err) {  
+            log(label + ': abort() threw: ' + (err && err.message));  
             if (info.detail) data.blocked = true;  
             return;  
         }  
-        if (typeof send !== 'function') send = manualSender(e.params);  
+        if (typeof send !== 'function') {  
+            log(label + ': abort() returned no sender, using manualSender');  
+            send = manualSender(e.params);  
+        }  
         var started = now();  
         var delivered = false;  
         function deliver(payload) {  
@@ -289,33 +308,38 @@
             delivered = true;  
             try {  
                 send(payload);  
-            } catch (err) {}  
+            } catch (err) {  
+                log(label + ': deliver error: ' + (err && err.message));  
+            }  
         }  
         function fallback(reason, slow) {  
             if (delivered) return;  
             try {  
                 if (slow) rememberFail(key);  
+                log(label + ': refetch failed (' + reason + '), ' + (info.detail ? 'showing blocked' : 'passing original'));  
                 if (info.detail) data.blocked = true;  
             } catch (err) {}  
             deliver(data);  
         }  
         try {  
             var url = buildRefetchUrl(info);  
+            log(label + ': refetching via ' + url);  
             started = now();  
             fetchJson(url, REFETCH_TIMEOUT, function (json) {  
                 try {  
                     if (!isGoodRefetch(json, info)) return fallback('bad response', false);  
                     if (info.detail) normalizeCard(json, info.method);  
                     delete failedAt[key];  
+                    log(label + ': refetch ok in ' + (now() - started) + 'ms');  
                     deliver(json);  
                 } catch (err) {  
-                    fallback('exception', false);  
+                    fallback('exception: ' + (err && err.message), false);  
                 }  
             }, function (reason) {  
                 fallback(reason, reason === 'timeout' || now() - started >= SLOW_FAIL_MS);  
             });  
         } catch (err) {  
-            fallback('exception', false);  
+            fallback('exception: ' + (err && err.message), false);  
         }  
     }  
     function handleSecuses(e) {  
@@ -324,25 +348,39 @@
         if (!isPlainObject(data)) return;  
         var url = e.params.url;  
         if (typeof url === 'string' && KP_LIST_RE.test(url)) {  
+            var n = isArray(data.results) ? data.results.length : -1;  
             data.results = [];  
+            log('kinopoisk list emptied (' + n + ' items) from ' + url);  
             return;  
         }  
         var info = parseTmdbUrl(url);  
         if (info && info.detail) {  
-            if (isUsableDetail(data)) normalizeCard(data, info.method);  
-            else replaceOrBlock(e, data, info);  
+            if (isUsableDetail(data)) {  
+                normalizeCard(data, info.method);  
+            } else {  
+                log(info.method + '/' + info.id + ': unusable card (blocked=' + data.blocked + ', id=' + data.id + ', status_code=' + data.status_code + ')');  
+                replaceOrBlock(e, data, info);  
+            }  
             return;  
         }  
         if (info) {  
-            if (isBlockedStub(data)) replaceOrBlock(e, data, info);  
+            if (isBlockedStub(data)) {  
+                log(info.method + '/' + info.id + info.sub + ': blocked stub on subresource');  
+                replaceOrBlock(e, data, info);  
+            }  
             return;  
         }  
-        if (data.blocked === true && isArray(data.results) && data.results.length && isTmdbApiPath(url)) data.blocked = false;  
+        if (data.blocked === true && isArray(data.results) && data.results.length && isTmdbApiPath(url)) {  
+            data.blocked = false;  
+            log('unblocked list response: ' + url);  
+        }  
     }  
     function onRequestSecuses(e) {  
         try {  
             handleSecuses(e);  
-        } catch (err) {}  
+        } catch (err) {  
+            log('request_secuses error: ' + (err && err.message));  
+        }  
     }  
     function onRequestBefore(e) {  
         try {  
@@ -355,14 +393,19 @@
                 try {  
                     if (isPlainObject(data)) {  
                         if (isUsableDetail(data)) normalizeCard(data, info.method);  
-                        else data.blocked = true;  
+                        else {  
+                            data.blocked = true;  
+                            log(info.method + '/' + info.id + ': complite got unusable card, marking blocked');  
+                        }  
                     }  
                 } catch (err) {}  
                 return original.apply(this, arguments);  
             };  
             wrapped[MARK] = true;  
             params.complite = wrapped;  
-        } catch (err) {}  
+        } catch (err) {  
+            log('request_before error: ' + (err && err.message));  
+        }  
     }  
     function lockSettings() {  
         try {  
@@ -378,6 +421,7 @@
                     configurable: true,  
                     enumerable: true  
                 });  
+                log('settings locked: dcma getter installed');  
             } catch (e) {  
                 s.dcma = false;  
                 if (!settingsInterval) {  
@@ -385,6 +429,7 @@
                         try { if (window.lampa_settings.dcma !== false) window.lampa_settings.dcma = false; } catch (er) {}  
                     }, 5000);  
                 }  
+                log('settings locked: dcma via interval fallback');  
             }  
             lockedSettings = s;  
         } catch (e) {}  
@@ -392,7 +437,13 @@
     function patchKinopoisk() {  
         try {  
             var A = window.AndroidJS;  
-            if (!A) return !!window.appready;  
+            if (!A) {  
+                if (window.appready) {  
+                    log('patchKinopoisk: no AndroidJS after appready, done');  
+                    return true;  
+                }  
+                return false;  
+            }  
             if (A[MARK]) return true;  
             if (typeof A.openBrowser === 'function') {  
                 try {  
@@ -401,12 +452,18 @@
                         set: function () {},  
                         configurable: true  
                     });  
+                    log('patchKinopoisk: openBrowser neutralized via defineProperty');  
                 } catch (e) {  
                     A.openBrowser = null;  
+                    log('patchKinopoisk: openBrowser neutralized via assignment');  
                 }  
+            } else {  
+                log('patchKinopoisk: openBrowser not a function (' + typeof A.openBrowser + ')');  
             }  
             A[MARK] = true;  
-        } catch (e) {}  
+        } catch (e) {  
+            log('patchKinopoisk error: ' + (e && e.message));  
+        }  
         return true;  
     }  
     function patchParseCountries() {  
@@ -430,7 +487,10 @@
     }  
     function onApp(e) {  
         try {  
-            if (e && e.type === 'ready') installAll();  
+            if (e && e.type === 'ready') {  
+                log('app ready, running installAll');  
+                installAll();  
+            }  
         } catch (err) {}  
     }  
     function installAll() {  
@@ -445,15 +505,20 @@
             L.Listener.follow('request_secuses', onRequestSecuses);  
             L.Listener.follow('app', onApp);  
             installed.listeners = true;  
+            log('listeners installed');  
         }  
         if (!installed.utils && L.Utils) {  
             try {  
                 L.Utils.dcma = function () { return false; };  
                 installed.utils = true;  
+                log('Utils.dcma patched');  
             } catch (e) {}  
         }  
         if (!installed.parse) {  
-            try { installed.parse = patchParseCountries(); } catch (e) {}  
+            try {  
+                installed.parse = patchParseCountries();  
+                if (installed.parse) log('parseCountries patched');  
+            } catch (e) {}  
         }  
         return installed.listeners && installed.utils && installed.parse && installed.kinopoisk;  
     }  
@@ -462,10 +527,17 @@
     function poll() {  
         var done = false;  
         try { done = installAll(); } catch (e) {}  
-        if (done) return;  
-        if (window.appready && installed.listeners && ++pollsAfterReady > 60) return;  
+        if (done) {  
+            log('all installed, BASE=' + BASE);  
+            return;  
+        }  
+        if (window.appready && installed.listeners && ++pollsAfterReady > 60) {  
+            log('giving up: listeners=' + installed.listeners + ' utils=' + installed.utils + ' parse=' + installed.parse + ' kinopoisk=' + installed.kinopoisk);  
+            return;  
+        }  
         pollDelay = Math.min(pollDelay * 2, 1000);  
         setTimeout(poll, pollDelay);  
     }  
+    log('loaded, BASE=' + BASE + ', SCRIPT_ORIGIN=' + SCRIPT_ORIGIN);  
     poll();  
 })();
