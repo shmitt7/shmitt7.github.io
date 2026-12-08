@@ -9,6 +9,7 @@
     var DEFAULT_APPEND = 'content_ratings,release_dates,external_ids,keywords,alternative_titles,images';  
     var STRIP_PARAMS = ['email', 'account_email', 'uid', 'token'];  
     var TMDB_PATH_RE = /\/3\/(movie|tv)\/(\d+)(\/[^?#]*)?$/;  
+    var KP_LIST_RE = /\/api\/kinopoisk\/list/;  
     var ID_SUBS = ['credits', 'aggregate_credits', 'videos', 'images', 'external_ids', 'keywords', 'release_dates', 'content_ratings', 'alternative_titles', 'translations', 'reviews', 'lists', 'watch', 'screened_theatrically'];  
     var TMDB_DIRECT = 'https://api.themoviedb.org/3/';  
     var SERVER_ORIGIN = 'https://beta.l-vid.online';  
@@ -321,7 +322,12 @@
         if (!e || !e.params) return;  
         var data = e.data;  
         if (!isPlainObject(data)) return;  
-        var info = parseTmdbUrl(e.params.url);  
+        var url = e.params.url;  
+        if (typeof url === 'string' && KP_LIST_RE.test(url)) {  
+            data.results = [];  
+            return;  
+        }  
+        var info = parseTmdbUrl(url);  
         if (info && info.detail) {  
             if (isUsableDetail(data)) normalizeCard(data, info.method);  
             else replaceOrBlock(e, data, info);  
@@ -331,7 +337,7 @@
             if (isBlockedStub(data)) replaceOrBlock(e, data, info);  
             return;  
         }  
-        if (data.blocked === true && isArray(data.results) && data.results.length && isTmdbApiPath(e.params.url)) data.blocked = false;  
+        if (data.blocked === true && isArray(data.results) && data.results.length && isTmdbApiPath(url)) data.blocked = false;  
     }  
     function onRequestSecuses(e) {  
         try {  
@@ -386,7 +392,7 @@
     function patchKinopoisk() {  
         try {  
             var A = window.AndroidJS;  
-            if (!A) return true;  
+            if (!A) return !!window.appready;  
             if (A[MARK]) return true;  
             if (typeof A.openBrowser === 'function') {  
                 try {  
