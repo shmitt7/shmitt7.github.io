@@ -14,7 +14,7 @@
     var SERVER_ORIGIN = 'https://beta.l-vid.online';  
     var SCRIPT_ORIGIN = scriptOrigin();  
     var BASE = resolveBase();  
-    var installed = { listeners: false, parse: false, utils: false };  
+    var installed = { listeners: false, parse: false, utils: false, kinopoisk: false };  
     var lockedSettings = null;  
     var settingsInterval = null;  
     var failedAt = {};  
@@ -364,6 +364,7 @@
             if (s === lockedSettings) return;  
             s.disable_features = s.disable_features || {};  
             s.disable_features.dmca = true;  
+            s.disable_features.kinopoisk = true;  
             try {  
                 Object.defineProperty(s, 'dcma', {  
                     get: function () { return false; },  
@@ -381,6 +382,26 @@
             }  
             lockedSettings = s;  
         } catch (e) {}  
+    }  
+    function patchKinopoisk() {  
+        try {  
+            var A = window.AndroidJS;  
+            if (!A) return true;  
+            if (A[MARK]) return true;  
+            if (typeof A.openBrowser === 'function') {  
+                try {  
+                    Object.defineProperty(A, 'openBrowser', {  
+                        get: function () { return null; },  
+                        set: function () {},  
+                        configurable: true  
+                    });  
+                } catch (e) {  
+                    A.openBrowser = null;  
+                }  
+            }  
+            A[MARK] = true;  
+        } catch (e) {}  
+        return true;  
     }  
     function patchParseCountries() {  
         var L = window.Lampa;  
@@ -408,6 +429,9 @@
     }  
     function installAll() {  
         lockSettings();  
+        if (!installed.kinopoisk) {  
+            try { installed.kinopoisk = patchKinopoisk(); } catch (e) {}  
+        }  
         var L = window.Lampa;  
         if (!L) return false;  
         if (!installed.listeners && L.Listener && typeof L.Listener.follow === 'function') {  
@@ -425,7 +449,7 @@
         if (!installed.parse) {  
             try { installed.parse = patchParseCountries(); } catch (e) {}  
         }  
-        return installed.listeners && installed.utils && installed.parse;  
+        return installed.listeners && installed.utils && installed.parse && installed.kinopoisk;  
     }  
     var pollDelay = 50;  
     var pollsAfterReady = 0;  
