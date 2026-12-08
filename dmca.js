@@ -1,127 +1,441 @@
 (function () {  
-    var cardPathRe = /\/3\/(movie|tv)\/(\d+)(?:\/|$|\?)/;  
-    var subPathRe = /\/3\/(?:movie|tv)\/\d+\/([^\/\?]+)/;  
-    var seasonNumRe = /\/season\/(\d+)(?:\/|$|\?)/;  
-    var collectionPathRe = /\/3\/collection\/(\d+)(?:\/|$|\?)/;  
-    var cardCache = {};  
-    var cardCacheSize = 0;  
-    function getLang() {  
-        return Lampa.Storage.field('tmdb_lang') || 'ru';  
+    if (window.__lampac_anti_dmca_v2) return;  
+    window.__lampac_anti_dmca_v2 = true;  
+    window.__lampac_anti_dmca = true;  
+    var REFETCH_TIMEOUT = 8000;  
+    var SLOW_FAIL_MS = 3000;  
+    var FAIL_TTL = 120000;  
+    var MARK = '__antiDmca';  
+    var DEFAULT_APPEND = 'content_ratings,release_dates,external_ids,keywords,alternative_titles,images';  
+    var STRIP_PARAMS = ['email', 'account_email', 'uid', 'token'];  
+    var TMDB_PATH_RE = /\/3\/(movie|tv)\/(\d+)(\/[^?#]*)?$/;  
+    var ID_SUBS = ['credits', 'aggregate_credits', 'videos', 'images', 'external_ids', 'keywords', 'release_dates', 'content_ratings', 'alternative_titles', 'translations', 'reviews', 'lists', 'watch', 'screened_theatrically'];  
+    var TMDB_DIRECT = 'https://api.themoviedb.org/3/';  
+    var SERVER_ORIGIN = 'https://beta.l-vid.online';  
+    var SCRIPT_ORIGIN = scriptOrigin();  
+    var BASE = resolveBase();  
+    var installed = { listeners: false, parse: false, utils: false };  
+    var lockedSettings = null;  
+    var settingsInterval = null;  
+    var failedAt = {};  
+    function now() {  
+        return Date.now();  
     }  
-    function httpGet(url) {  
-        return new Promise(function (resolve, reject) {  
-            var xhr = new XMLHttpRequest();  
-            xhr.open('GET', url, true);  
-            xhr.timeout = 10000;  
-            xhr.ontimeout = reject;  
-            xhr.onreadystatechange = function () {  
-                if (xhr.readyState !== 4) return;  
-                try { resolve(JSON.parse(xhr.responseText)); } catch (parseError) { reject(parseError); }  
-            };  
-            xhr.onerror = reject;  
-            xhr.send();  
-        });  
+    function isArray(v) {  
+        return Array.isArray ? Array.isArray(v) : Object.prototype.toString.call(v) === '[object Array]';  
     }  
-    function fetchDirect(type, id) {  
-        var cacheKey = type + '_' + id;  
-        if (cardCache[cacheKey]) return cardCache[cacheKey];  
-        if (cardCacheSize > 200) { cardCache = {}; cardCacheSize = 0; }  
-        cardCacheSize++;  
-        var url = 'https://api.themoviedb.org/3/' + type + '/' + id  
-            + '?api_key=' + Lampa.TMDB.key()  
-            + '&language=' + getLang()  
-            + '&append_to_response=' + (type === 'tv'  
-                ? 'credits,external_ids,videos,recommendations,similar,content_ratings'  
-                : 'credits,external_ids,videos,recommendations,similar');  
-        cardCache[cacheKey] = httpGet(url).then(function (card) {  
-            if (card && card.id) { delete card.blocked; return card; }  
-            delete cardCache[cacheKey];  
-            return Promise.reject(new Error('invalid'));  
-        }, function (requestError) {  
-            delete cardCache[cacheKey];  
-            return Promise.reject(requestError);  
-        });  
-        return cardCache[cacheKey];  
+    function isPlainObject(v) {  
+        return !!v && typeof v === 'object' && !isArray(v);  
     }  
-    function fetchSeason(tvId, seasonNum) {  
-        var url = 'https://api.themoviedb.org/3/tv/' + tvId + '/season/' + seasonNum  
-            + '?api_key=' + Lampa.TMDB.key()  
-            + '&language=' + getLang();  
-        return httpGet(url);  
+    function isNumericId(v) {  
+        if (typeof v === 'number') return v > 0 && v % 1 === 0;  
+        return typeof v === 'string' && /^\d+$/.test(v) && !/^0+$/.test(v);  
     }  
-    function fetchCollection(collectionId) {  
-        var url = 'https://api.themoviedb.org/3/collection/' + collectionId  
-            + '?api_key=' + Lampa.TMDB.key()  
-            + '&language=' + getLang();  
-        return httpGet(url);  
+    function hasStatusCode(d) {  
+        return d.status_code !== undefined && d.status_code !== null;  
     }  
-    function tryFetch(type, id, altType, resume, fallbackData, subPath) {  
-        fetchDirect(type, id).then(function (card) {  
-            var out = (subPath && card[subPath] !== undefined) ? card[subPath] : card;  
-            resume(out);  
-        }, function () {  
-            if (altType) tryFetch(altType, id, null, resume, fallbackData, subPath);  
-            else resume(fallbackData);  
-        });  
+    function hasTitle(d) {  
+        return !!(d.title || d.name || d.original_title || d.original_name);  
     }  
-    function start() {  
-        if (window.anti_dmca_simple) return;  
-        window.anti_dmca_simple = true;  
-        window.lampa_settings.disable_features = window.lampa_settings.disable_features || {};  
-        window.lampa_settings.disable_features.dmca = true;  
+    function isBlockedStub(d) {  
+        if (d.blocked === true) return true;  
+        if (d.blocked !== false) return false;  
+        for (var k in d) {  
+            if (Object.prototype.hasOwnProperty.call(d, k) && k !== 'blocked') return false;  
+        }  
+        return true;  
+    }  
+    function hostOf(u) {  
+        return String(u || '').replace(/^[a-z]+:\/\//i, '').toLowerCase().split(/[\/?#]/)[0];  
+    }  
+    function originOf(src) {  
+        var m = /^(https?:)?\/\/([^\/?#]+)/i.exec(src || '');  
+        if (!m) return '';  
+        var proto = m[1];  
+        if (!proto) proto = pageIsHttps() ? 'https:' : 'http:';  
+        return proto.toLowerCase() + '//' + m[2];  
+    }  
+    function pageIsHttps() {  
         try {  
-            Object.defineProperty(window.lampa_settings, 'dcma', {  
-                get: function () { return []; },  
-                set: function () {},  
-                configurable: true  
+            return !!(window.location && window.location.protocol === 'https:');  
+        } catch (e) {  
+            return false;  
+        }  
+    }  
+    function scriptOrigin() {  
+        try {  
+            var cs = document.currentScript;  
+            if (cs && cs.src && cs.src.indexOf('anti-dmca') >= 0) return originOf(cs.src);  
+            var list = document.getElementsByTagName('script');  
+            for (var i = list.length - 1; i >= 0; i--) {  
+                var src = list[i].src || '';  
+                if (src.indexOf('anti-dmca') >= 0) return originOf(src);  
+            }  
+        } catch (e) {}  
+        return '';  
+    }  
+    function resolveBase() {  
+        var origin = '';  
+        var server = SERVER_ORIGIN;  
+        if (server && server.charAt(0) !== '{' && /^https?:\/\/[^\/?#]+/i.test(server)) origin = server.replace(/\/+$/, '');  
+        if (SCRIPT_ORIGIN) {  
+            if (!origin) origin = SCRIPT_ORIGIN;  
+            else if (hostOf(origin) === hostOf(SCRIPT_ORIGIN)) origin = SCRIPT_ORIGIN;  
+            else if (pageIsHttps() && /^http:/i.test(origin) && /^https:/i.test(SCRIPT_ORIGIN)) origin = SCRIPT_ORIGIN;  
+        }  
+        return origin ? origin + '/tmdb/api/3/' : TMDB_DIRECT;  
+    }  
+    function tmdbKey() {  
+        try {  
+            var T = window.Lampa && window.Lampa.TMDB;  
+            if (T && typeof T.key === 'function') return String(T.key() || '');  
+        } catch (e) {}  
+        return '';  
+    }  
+    function tmdbLang() {  
+        try {  
+            var S = window.Lampa && window.Lampa.Storage;  
+            var v = S && typeof S.field === 'function' ? S.field('tmdb_lang') : '';  
+            if (v) return String(v);  
+        } catch (e) {}  
+        return 'ru';  
+    }  
+    function imageLangs(lang) {  
+        var first = String(lang || 'en').split(/[-_,]/)[0] || 'en';  
+        var list = [first, 'en', 'null'];  
+        var out = [];  
+        for (var i = 0; i < list.length; i++) if (out.indexOf(list[i]) < 0) out.push(list[i]);  
+        return out.join(',');  
+    }  
+    function paramName(part) {  
+        var k = part.split('=')[0];  
+        try { k = decodeURIComponent(k); } catch (e) {}  
+        return k.toLowerCase();  
+    }  
+    function parseTmdbUrl(url) {  
+        if (typeof url !== 'string' || !url) return null;  
+        var cut = url.search(/[?#]/);  
+        var path = cut >= 0 ? url.slice(0, cut) : url;  
+        var m = TMDB_PATH_RE.exec(path);  
+        if (!m) return null;  
+        var sub = m[3] ? m[3].replace(/\/+$/, '') : '';  
+        var query = '';  
+        if (cut >= 0 && url.charAt(cut) === '?') {  
+            query = url.slice(cut + 1);  
+            var hi = query.indexOf('#');  
+            if (hi >= 0) query = query.slice(0, hi);  
+        }  
+        return { url: url, method: m[1], id: m[2], sub: sub, detail: !sub, query: query };  
+    }  
+    function buildRefetchUrl(info) {  
+        var parts = info.query ? info.query.split('&') : [];  
+        var out = [];  
+        var seen = {};  
+        var has = function (n) { return Object.prototype.hasOwnProperty.call(seen, n); };  
+        for (var i = 0; i < parts.length; i++) {  
+            if (!parts[i]) continue;  
+            var name = paramName(parts[i]);  
+            if (STRIP_PARAMS.indexOf(name) >= 0 || has(name)) continue;  
+            seen[name] = true;  
+            out.push(parts[i]);  
+        }  
+        if (!has('api_key')) {  
+            var key = tmdbKey();  
+            if (key) out.push('api_key=' + encodeURIComponent(key));  
+        }  
+        if (info.detail) {  
+            var lang = tmdbLang();  
+            if (!has('language')) out.push('language=' + encodeURIComponent(lang));  
+            if (!has('append_to_response')) {  
+                out.push('append_to_response=' + DEFAULT_APPEND);  
+                if (!has('include_image_language')) out.push('include_image_language=' + imageLangs(lang));  
+            }  
+        }  
+        return BASE + info.method + '/' + info.id + info.sub + (out.length ? '?' + out.join('&') : '');  
+    }  
+    function isTmdbApiPath(url) {  
+        if (typeof url !== 'string') return false;  
+        var cut = url.search(/[?#]/);  
+        return /\/3\//.test(cut >= 0 ? url.slice(0, cut) : url);  
+    }  
+    function isUsableDetail(data) {  
+        return data.blocked !== true && !hasStatusCode(data) && isNumericId(data.id) && hasTitle(data);  
+    }  
+    function isGoodRefetch(json, info) {  
+        if (!isPlainObject(json) || json.blocked === true || hasStatusCode(json)) return false;  
+        if (info.detail) return isUsableDetail(json) && String(json.id) === info.id;  
+        var seg = info.sub.split('/');  
+        if (seg[1] === 'season') {  
+            if (seg.length === 3) {  
+                return isArray(json.episodes) && (json.season_number === undefined || json.season_number === null || String(json.season_number) === seg[2]);  
+            }  
+            return isNumericId(json.id);  
+        }  
+        if (ID_SUBS.indexOf(seg[1]) >= 0) return String(json.id) === info.id;  
+        return json.id !== undefined ? String(json.id) === info.id : isArray(json.results);  
+    }  
+    function normalizeCard(card, method) {  
+        if (!isPlainObject(card) || !isNumericId(card.id) || card.blocked === true) return;  
+        if (!isArray(card.production_countries)) card.production_countries = [];  
+        if (!isArray(card.production_companies)) card.production_companies = [];  
+        if (!isArray(card.genres)) card.genres = [];  
+        if (!card.title && !card.name) {  
+            var t = card.original_title || card.original_name || '';  
+            if (method === 'tv') card.name = t;  
+            else card.title = t;  
+        }  
+    }  
+    function rememberFail(key) {  
+        if (Object.keys(failedAt).length > 200) failedAt = {};  
+        failedAt[key] = now();  
+    }  
+    function recentlyFailed(key) {  
+        var t = failedAt[key];  
+        if (!t) return false;  
+        if (now() - t < FAIL_TTL) return true;  
+        delete failedAt[key];  
+        return false;  
+    }  
+    function fetchJson(url, timeout, ok, fail) {  
+        var finished = false;  
+        var xhr = null;  
+        var timer = null;  
+        function finish(json, err) {  
+            if (finished) return;  
+            finished = true;  
+            if (timer) clearTimeout(timer);  
+            try {  
+                if (err) fail(err);  
+                else ok(json);  
+            } catch (e) {  
+                if (!err) {  
+                    try { fail('exception'); } catch (e2) {}  
+                }  
+            }  
+        }  
+        timer = setTimeout(function () {  
+            finish(null, 'timeout');  
+            try { if (xhr && xhr.abort) xhr.abort(); } catch (e) {}  
+        }, timeout + 1000);  
+        var jq = window.jQuery || window.$;  
+        if (jq && typeof jq.ajax === 'function') {  
+            try {  
+                xhr = jq.ajax({  
+                    url: url,  
+                    dataType: 'json',  
+                    timeout: timeout,  
+                    crossDomain: true,  
+                    success: function (json) { finish(json); },  
+                    error: function (x, status) {  
+                        var code = x && x.status;  
+                        finish(null, status === 'error' && code ? 'http ' + code : status || 'error');  
+                    }  
+                });  
+                return;  
+            } catch (e) {  
+                xhr = null;  
+            }  
+        }  
+        try {  
+            var req = new XMLHttpRequest();  
+            xhr = req;  
+            req.open('GET', url, true);  
+            try { req.timeout = timeout; } catch (e) {}  
+            req.onreadystatechange = function () {  
+                if (req.readyState !== 4) return;  
+                if (req.status >= 200 && req.status < 300) {  
+                    var json;  
+                    try { json = JSON.parse(req.responseText); } catch (e) { return finish(null, 'parse'); }  
+                    finish(json);  
+                } else finish(null, 'http ' + req.status);  
+            };  
+            req.send(null);  
+        } catch (e) {  
+            finish(null, 'xhr');  
+        }  
+    }  
+    function manualSender(params) {  
+        return function (payload) {  
+            var p = params || {};  
+            var steps = ['before_complite', 'complite', 'after_complite', 'end'];  
+            for (var i = 0; i < steps.length; i++) {  
+                if (typeof p[steps[i]] !== 'function') continue;  
+                try {  
+                    if (steps[i] === 'end') p.end();  
+                    else p[steps[i]](payload);  
+                } catch (err) {}  
+            }  
+        };  
+    }  
+    function replaceOrBlock(e, data, info) {  
+        var key = info.method + '/' + info.id;  
+        if (typeof e.abort !== 'function' || recentlyFailed(key)) {  
+            if (info.detail) data.blocked = true;  
+            return;  
+        }  
+        var send;  
+        try {  
+            send = e.abort();  
+        } catch (err) {  
+            if (info.detail) data.blocked = true;  
+            return;  
+        }  
+        if (typeof send !== 'function') send = manualSender(e.params);  
+        var started = now();  
+        var delivered = false;  
+        function deliver(payload) {  
+            if (delivered) return;  
+            delivered = true;  
+            try {  
+                send(payload);  
+            } catch (err) {}  
+        }  
+        function fallback(reason, slow) {  
+            if (delivered) return;  
+            try {  
+                if (slow) rememberFail(key);  
+                if (info.detail) data.blocked = true;  
+            } catch (err) {}  
+            deliver(data);  
+        }  
+        try {  
+            var url = buildRefetchUrl(info);  
+            started = now();  
+            fetchJson(url, REFETCH_TIMEOUT, function (json) {  
+                try {  
+                    if (!isGoodRefetch(json, info)) return fallback('bad response', false);  
+                    if (info.detail) normalizeCard(json, info.method);  
+                    delete failedAt[key];  
+                    deliver(json);  
+                } catch (err) {  
+                    fallback('exception', false);  
+                }  
+            }, function (reason) {  
+                fallback(reason, reason === 'timeout' || now() - started >= SLOW_FAIL_MS);  
             });  
-        } catch (defineError) { window.lampa_settings.dcma = []; }  
-        Lampa.Utils.dcma = function () { return undefined; };  
-        Lampa.Listener.follow('request_secuses', function (event) {  
-            if (!event || !event.data || typeof event.abort !== 'function') return;  
-            var data = event.data;  
-            var blocked = data.blocked === true || (data.movie && data.movie.blocked === true);  
-            if (!blocked) return;  
-            var url = (event.params && event.params.url) || '';  
-            var collectionMatch = url.match(collectionPathRe);  
-            if (collectionMatch) {  
-                var resumeCollection = event.abort();  
-                fetchCollection(collectionMatch[1]).then(function (collection) {  
-                    if (collection && collection.id) resumeCollection(collection);  
-                    else resumeCollection({ parts: [], results: [] });  
-                }, function () {  
-                    resumeCollection({ parts: [], results: [] });  
-                });  
-                return;  
-            }  
-            var cardMatch = url.match(cardPathRe);  
-            if (!cardMatch) return;  
-            var type = cardMatch[1];  
-            var id = cardMatch[2];  
-            var subMatch = url.match(subPathRe);  
-            var subPath = subMatch ? subMatch[1] : null;  
-            if (subPath === 'season') {  
-                var seasonNumMatch = url.match(seasonNumRe);  
-                var seasonNum = seasonNumMatch ? parseInt(seasonNumMatch[1], 10) : 1;  
-                var resumeSeason = event.abort();  
-                fetchSeason(id, seasonNum).then(function (seasonData) {  
-                    if (seasonData && (seasonData.id !== undefined || seasonData.episodes)) resumeSeason(seasonData);  
-                    else resumeSeason({ episodes: [], id: parseInt(id, 10) });  
-                }, function () {  
-                    resumeSeason({ episodes: [], id: parseInt(id, 10) });  
-                });  
-                return;  
-            }  
-            var resumeCard = event.abort();  
-            var altType = type === 'tv' ? 'movie' : 'tv';  
-            tryFetch(type, id, altType, resumeCard, data, subPath);  
-        });  
+        } catch (err) {  
+            fallback('exception', false);  
+        }  
     }  
-    if (window.appready) {  
-        start();  
-    } else {  
-        Lampa.Listener.follow('app', function (event) {  
-            if (event.type === 'ready') start();  
-        });  
+    function handleSecuses(e) {  
+        if (!e || !e.params) return;  
+        var data = e.data;  
+        if (!isPlainObject(data)) return;  
+        var info = parseTmdbUrl(e.params.url);  
+        if (info && info.detail) {  
+            if (isUsableDetail(data)) normalizeCard(data, info.method);  
+            else replaceOrBlock(e, data, info);  
+            return;  
+        }  
+        if (info) {  
+            if (isBlockedStub(data)) replaceOrBlock(e, data, info);  
+            return;  
+        }  
+        if (data.blocked === true && isArray(data.results) && data.results.length && isTmdbApiPath(e.params.url)) data.blocked = false;  
     }  
+    function onRequestSecuses(e) {  
+        try {  
+            handleSecuses(e);  
+        } catch (err) {}  
+    }  
+    function onRequestBefore(e) {  
+        try {  
+            var params = e && e.params;  
+            if (!params || typeof params.complite !== 'function' || params.complite[MARK]) return;  
+            var info = parseTmdbUrl(params.url);  
+            if (!info || !info.detail) return;  
+            var original = params.complite;  
+            var wrapped = function (data) {  
+                try {  
+                    if (isPlainObject(data)) {  
+                        if (isUsableDetail(data)) normalizeCard(data, info.method);  
+                        else data.blocked = true;  
+                    }  
+                } catch (err) {}  
+                return original.apply(this, arguments);  
+            };  
+            wrapped[MARK] = true;  
+            params.complite = wrapped;  
+        } catch (err) {}  
+    }  
+    function lockSettings() {  
+        try {  
+            var s = window.lampa_settings = window.lampa_settings || {};  
+            if (s === lockedSettings) return;  
+            s.disable_features = s.disable_features || {};  
+            s.disable_features.dmca = true;  
+            try {  
+                Object.defineProperty(s, 'dcma', {  
+                    get: function () { return false; },  
+                    set: function () {},  
+                    configurable: true,  
+                    enumerable: true  
+                });  
+            } catch (e) {  
+                s.dcma = false;  
+                if (!settingsInterval) {  
+                    settingsInterval = setInterval(function () {  
+                        try { if (window.lampa_settings.dcma !== false) window.lampa_settings.dcma = false; } catch (er) {}  
+                    }, 5000);  
+                }  
+            }  
+            lockedSettings = s;  
+        } catch (e) {}  
+    }  
+    function patchParseCountries() {  
+        var L = window.Lampa;  
+        var src = L && L.Api && L.Api.sources && L.Api.sources.tmdb;  
+        if (!src || typeof src.parseCountries !== 'function') return false;  
+        if (src.parseCountries[MARK]) return true;  
+        var original = src.parseCountries;  
+        var wrapped = function () {  
+            var result;  
+            try {  
+                result = original.apply(this, arguments);  
+            } catch (e) {  
+                return [];  
+            }  
+            return isArray(result) ? result : [];  
+        };  
+        wrapped[MARK] = true;  
+        try { src.parseCountries = wrapped; } catch (e) { return false; }  
+        return src.parseCountries === wrapped;  
+    }  
+    function onApp(e) {  
+        try {  
+            if (e && e.type === 'ready') installAll();  
+        } catch (err) {}  
+    }  
+    function installAll() {  
+        lockSettings();  
+        var L = window.Lampa;  
+        if (!L) return false;  
+        if (!installed.listeners && L.Listener && typeof L.Listener.follow === 'function') {  
+            L.Listener.follow('request_before', onRequestBefore);  
+            L.Listener.follow('request_secuses', onRequestSecuses);  
+            L.Listener.follow('app', onApp);  
+            installed.listeners = true;  
+        }  
+        if (!installed.utils && L.Utils) {  
+            try {  
+                L.Utils.dcma = function () { return false; };  
+                installed.utils = true;  
+            } catch (e) {}  
+        }  
+        if (!installed.parse) {  
+            try { installed.parse = patchParseCountries(); } catch (e) {}  
+        }  
+        return installed.listeners && installed.utils && installed.parse;  
+    }  
+    var pollDelay = 50;  
+    var pollsAfterReady = 0;  
+    function poll() {  
+        var done = false;  
+        try { done = installAll(); } catch (e) {}  
+        if (done) return;  
+        if (window.appready && installed.listeners && ++pollsAfterReady > 60) return;  
+        pollDelay = Math.min(pollDelay * 2, 1000);  
+        setTimeout(poll, pollDelay);  
+    }  
+    poll();  
 })();
