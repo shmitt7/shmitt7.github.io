@@ -24,8 +24,18 @@
         if (budget >= 1000000) return Math.round(budget / 1000000) + ' млн $';  
         return Math.round(budget / 1000) + ' тыс $';  
     }  
-    function escapeHtml(s) {  
-        return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');  
+    var FORMAT_PATTERNS = [': ', ' - ', ' –', ' —'];  
+    function formatTitle(text) {  
+        if (!text || text.length <= 30) return null;  
+        for (var i = 0; i < FORMAT_PATTERNS.length; i++) {  
+            var sep = FORMAT_PATTERNS[i];  
+            var idx = text.indexOf(sep);  
+            if (idx > 2 && idx + sep.length < text.length - 2) {  
+                var part2 = text.slice(idx + sep.length);  
+                if (part2.length >= 3) return [text.slice(0, idx), part2];  
+            }  
+        }  
+        return null;  
     }  
     function getGenreLabels(movie, max) {  
         var isTv = !!movie.name;  
@@ -80,6 +90,25 @@
         if (totalEpisodes > 0) parts.push(Lampa.Lang.translate('title_episodes') + ': ' + (airedTotal > 0 && airedTotal < totalEpisodes ? airedTotal + '/' + totalEpisodes : totalEpisodes));  
         return { parts: parts, hasNextEpisode: hasNextEpisode, nextEpisodeText: nextEpisodeText };  
     }  
+    function buildInfoParts(movie, isTv) {  
+        var parts = [];  
+        var relise = (movie.release_date || movie.first_air_date || '') + '';  
+        if (relise) parts.push(relise.slice(0, 4));  
+        if (movie.runtime > 0) parts.push(formatRuntime(movie.runtime));  
+        var countries = (movie.production_countries || []).slice(0, 2).map(function (c) {  
+            return Lampa.Lang.translate('country_' + (c.iso_3166_1 || '').toLowerCase()) || c.name;  
+        }).filter(Boolean);  
+        if (countries.length) parts.push(countries.join(', '));  
+        return parts;  
+    }  
+    function buildMovieStatusParts(movie) {  
+        var parts = [];  
+        if (movie.status && movie.status.toLowerCase() !== 'released') {  
+            parts.push(tvStatusLabel(movie.status));  
+            if (movie.release_date) parts.push(Lampa.Utils.parseTime(movie.release_date).short);  
+        }  
+        return parts;  
+    }  
     function buildReactionsEl(reactionsData, badgeClass) {  
         if (!Lampa.Storage.field('card_interfice_reactions') || (window.lampa_settings && window.lampa_settings.disable_features && window.lampa_settings.disable_features.reactions)) return null;  
         if (!reactionsData || !reactionsData.result || !reactionsData.result.length) return null;  
@@ -96,12 +125,9 @@
     }  
     function removeMetadataRows(render) {  
         var titles = [Lampa.Lang.translate('title_metadata'), Lampa.Lang.translate('title_moods')];  
-        var removed = false;  
-        render.find('.items-line').each(function () {  
-            var t = $(this).find('.items-line__title').first().text().trim();  
-            if (titles.indexOf(t) !== -1) { $(this).remove(); removed = true; }  
+        render.find('.items-line__title').each(function () {  
+            if (titles.indexOf($(this).text().trim()) !== -1) $(this).closest('.items-line').remove();  
         });  
-        return removed;  
     }  
     function clearWatchers() {  
         for (var i = 0; i < watchers.length; i++) watchers[i].disconnect();  
@@ -110,12 +136,12 @@
     function watchFor(render, token, check) {  
         var done = false;  
         var node = render[0] || render;  
+        var watcher;  
         function run() {  
             if (done || currentToken !== token) return;  
             done = check();  
             if (done) watcher.disconnect();  
         }  
-        var watcher;  
         if (typeof MutationObserver === 'undefined' || !node) {  
             var attempts = 0;  
             var timer = null;  
@@ -143,6 +169,29 @@
     function extractText(el) {  
         return el.first().text().trim() || null;  
     }  
+    function collectAsyncInfo(render, token, keys, onFound) {  
+        var targets = {  
+            kp: '.rate--kp:not(.hide)',  
+            imdb: '.rate--imdb:not(.hide)',  
+            pg: '.full-start__pg',  
+            quality: '.tag--quality'  
+        };  
+        var found = {};  
+        watchFor(render, token, function () {  
+            var all = true;  
+            for (var i = 0; i < keys.length; i++) {  
+                var key = keys[i];  
+                if (found[key]) continue;  
+                var el = render.find(targets[key]);  
+                if (el.length) {  
+                    var v = (key === 'kp' || key === 'imdb') ? extractRate(el) : extractText(el);  
+                    if (v) { found[key] = true; onFound(key, v); }  
+                    else all = false;  
+                } else all = false;  
+            }  
+            return all;  
+        });  
+    }  
     function pickPoster(posters) {  
         var textless = (posters || []).filter(function (p) {  
             return p.file_path && p.file_path.slice(-4) !== '.svg' && p.iso_639_1 === null;  
@@ -165,20 +214,23 @@
             onDone(imgCache[cacheKey]);  
         }, function () { onDone({ logo: null, poster: null }); }, false, { cache: { life: 1440 } });  
     }  
-    document.head.insertAdjacentHTML('beforeend', '<style>.full-start-new__buttons .button--options{display:none!important}</style>');  
-    var FORMAT_PATTERNS_M = [': ', ' - ', ' –', ' —'];  
-    function formatTitleM(text) {  
-        if (!text || text.length <= 30) return null;  
-        for (var i = 0; i < FORMAT_PATTERNS_M.length; i++) {  
-            var sep = FORMAT_PATTERNS_M[i];  
-            var idx = text.indexOf(sep);  
-            if (idx > 2 && idx + sep.length < text.length - 2) {  
-                var part2 = text.slice(idx + sep.length);  
-                if (part2.length >= 3) return [text.slice(0, idx), part2];  
-            }  
-        }  
-        return null;  
+    function applyLogo(title, url, splitClass) {  
+        title.html('<img class="' + (splitClass === 'fcm-title-split' ? 'fcm-logo' : 'fsc-logo') + '" src="' + url + '" alt="">');  
+        title.removeClass(splitClass);  
     }  
+    function setupTitle(titleEl, movie, mediaType, token, splitClass) {  
+        var titleText = titleEl.text().trim();  
+        var formatted = formatTitle(titleText);  
+        if (formatted !== null) {  
+            titleEl.html(formatted[0] + '<br>' + formatted[1]);  
+            titleEl.addClass(splitClass);  
+        }  
+        if (!movie.id) return;  
+        fetchImages(mediaType, movie.id, token, function (cached) {  
+            if (cached.logo) applyLogo(titleEl, cached.logo, splitClass);  
+        });  
+    }  
+    document.head.insertAdjacentHTML('beforeend', '<style>.full-start-new__buttons .button--options{display:none!important}</style>');  
     var styleEl = null;  
     function applyThemeStyle(gradientPercent) {  
         var computed = getComputedStyle(document.body).backgroundColor;  
@@ -210,7 +262,14 @@
         var right = render.find('.full-start-new__right');  
         if (!right.length) return;  
         var posterImg = render.find('.full--poster')[0];  
-        if (posterImg) posterImg.classList.add('fcm-loading');  
+        if (posterImg) {  
+            posterImg.classList.add('fcm-loading');  
+            var origLoad = posterImg.onload;  
+            var origErr = posterImg.onerror;  
+            posterImg.onload = function () { posterImg.classList.remove('fcm-loading'); if (origLoad) origLoad.call(this); };  
+            posterImg.onerror = function () { posterImg.classList.remove('fcm-loading'); if (origErr) origErr.call(this); };  
+            if (posterImg.src) posterImg.classList.remove('fcm-loading');  
+        }  
         var titleSpan = $('<span class="fcm-title-text"></span>');  
         var rowTitle = $('<div class="fcm-row fcm-row--title"></div>').append(titleSpan);  
         var rowTagline = $('<div class="fcm-row fcm-row--tagline"></div>');  
@@ -222,20 +281,10 @@
             if (tv.hasNextEpisode) rowNextEpisode.append($('<span class="fcm-badge"></span>').text(tv.nextEpisodeText));  
             if (tv.parts.length) rowStatus.append($('<span class="fcm-badge"></span>').text(tv.parts.join(' • ')));  
         }  
-        var relise = (movie.release_date || movie.first_air_date || '') + '';  
-        var infoParts = [];  
-        if (relise) infoParts.push(relise.slice(0, 4));  
-        if (movie.runtime > 0) infoParts.push(formatRuntime(movie.runtime));  
-        var countries = (movie.production_countries || []).slice(0, 2).map(function (c) {  
-            return Lampa.Lang.translate('country_' + (c.iso_3166_1 || '').toLowerCase()) || c.name;  
-        }).filter(Boolean);  
-        if (countries.length) infoParts.push(countries.join(', '));  
+        var infoParts = buildInfoParts(movie, isTv);  
         var metaParts = [];  
         if (!isTv && movie.status && movie.status.toLowerCase() === 'released') metaParts.push(tvStatusLabel(movie.status));  
-        if (!isTv && movie.status && movie.status.toLowerCase() !== 'released') {  
-            metaParts.push(tvStatusLabel(movie.status));  
-            if (movie.release_date) metaParts.push(Lampa.Utils.parseTime(movie.release_date).short);  
-        }  
+        if (!isTv) metaParts = metaParts.concat(buildMovieStatusParts(movie));  
         var currentQuality = null;  
         var currentPg = null;  
         var row4 = $('<div class="fcm-row fcm-row--info"></div>');  
@@ -282,8 +331,6 @@
         if (reactEl) row6.append(reactEl);  
         right.find('.fcm-row').remove();  
         right.append(rowTitle, rowTagline, rowStatus, rowNextEpisode, row4, row5, row6, render.find('.full-start-new__buttons'));  
-        removeMetadataRows(render);  
-        watchFor(render, token, function () { return removeMetadataRows(render); });  
         requestAnimationFrame(function () {  
             if (currentToken !== token) return;  
             var posterHeight = render.find('.full-start-new__poster').outerHeight() || 0;  
@@ -291,107 +338,48 @@
             right.css('margin-top', -lift + 'px');  
             applyThemeStyle(posterHeight > 0 ? Math.min(78, Math.ceil((lift / posterHeight) * 100) + 12) : 32);  
         });  
-        var foundKP = false, foundImdb = false, foundPg = false, foundQuality = false;  
-        watchFor(render, token, function () {  
-            if (!foundKP) { var el = render.find('.rate--kp:not(.hide)'); if (el.length) { var v = extractRate(el); if (v !== null) { currentKP = v; rebuildRow5(); foundKP = true; } } }  
-            if (!foundImdb) { var el2 = render.find('.rate--imdb:not(.hide)'); if (el2.length) { var v2 = extractRate(el2); if (v2 !== null) { currentImdb = v2; rebuildRow5(); foundImdb = true; } } }  
-            if (!foundPg) { var el3 = render.find('.full-start__pg:not(.hide)'); if (el3.length) { var v3 = extractText(el3); if (v3) { currentPg = v3; rebuildRow4(); foundPg = true; } } }  
-            if (!foundQuality) { var el4 = render.find('.tag--quality'); if (el4.length) { var v4 = extractText(el4); if (v4) { currentQuality = v4; rebuildRow4(); foundQuality = true; } } }  
-            return foundKP && foundImdb && foundPg && foundQuality;  
+        collectAsyncInfo(render, token, ['kp', 'imdb', 'pg', 'quality'], function (key, val) {  
+            if (key === 'kp') { currentKP = val; rebuildRow5(); }  
+            else if (key === 'imdb') { currentImdb = val; rebuildRow5(); }  
+            else if (key === 'pg') { currentPg = val; rebuildRow4(); }  
+            else if (key === 'quality') { currentQuality = val; rebuildRow4(); }  
         });  
-        var revealPoster = function () {  
-            if (posterImg) posterImg.classList.remove('fcm-loading');  
-        };  
+        removeMetadataRows(render);  
+        watchFor(render, token, function () { removeMetadataRows(render); return false; });  
+        setupTitle(titleSpan, movie, isTv ? 'tv' : 'movie', token, 'fcm-title-split');  
         if (movie.id) {  
-            var rawText = render.find('.full-start-new__title').text().trim();  
-            var split = formatTitleM(rawText);  
-            if (split) titleSpan.append(document.createTextNode(split[0]), $('<br>'), document.createTextNode(split[1]));  
-            else titleSpan.text(rawText);  
-            var applyPoster = function (url, attempt) {  
-                if (currentToken !== token || attempt > 20) {  
-                    if (attempt > 20) revealPoster();  
-                    return;  
-                }  
-                if (posterImg && posterImg.src) {  
-                    var origOnload = posterImg.onload;  
-                    var origOnerror = posterImg.onerror;  
-                    posterImg.onload = function (ev) { if (origOnload) origOnload.call(posterImg, ev); revealPoster(); };  
-                    posterImg.onerror = function (ev) { if (origOnerror) origOnerror.call(posterImg, ev); revealPoster(); };  
-                    posterImg.src = url;  
-                    setTimeout(revealPoster, 3000);  
-                } else {  
-                    setTimeout(function () { applyPoster(url, attempt + 1); }, 200);  
-                }  
-            };  
             fetchImages(isTv ? 'tv' : 'movie', movie.id, token, function (cached) {  
-                if (cached.logo) titleSpan.html('<img class="fcm-logo" src="' + cached.logo + '" alt="">');  
-                var poster = cached.poster || (movie.backdrop_path ? Lampa.TMDB.image('t/p/original' + movie.backdrop_path) : null);  
-                if (poster) applyPoster(poster, 0);  
-                else revealPoster();  
+                if (cached.poster && posterImg) {  
+                    posterImg.src = cached.poster;  
+                }  
             });  
-        } else {  
-            revealPoster();  
         }  
-    }  
-    var FORMAT_PATTERNS_TV = [  
-        { sep: ': ', keep: 1 },  
-        { sep: ' - ', keep: 2 },  
-        { sep: ' –', keep: 2 },  
-        { sep: ' —', keep: 2 }  
-    ];  
-    function formatTitleTV(text) {  
-        if (!text || text.length <= 30) return null;  
-        for (var pi = 0; pi < FORMAT_PATTERNS_TV.length; pi++) {  
-            var sep = FORMAT_PATTERNS_TV[pi].sep;  
-            var keep = FORMAT_PATTERNS_TV[pi].keep;  
-            var idx = text.indexOf(sep);  
-            if (idx > 2 && idx + sep.length < text.length - 2) {  
-                var part1 = text.slice(0, idx + keep);  
-                var part2 = text.slice(idx + keep).replace(/^\s+/, '');  
-                if (part2.length >= 3) return escapeHtml(part1) + '<br>' + escapeHtml(part2);  
-            }  
-        }  
-        return null;  
     }  
     function buildTvCard(render, movie, isTv, reactions, token, fullComp) {  
         var right = render.find('.full-start-new__right');  
-        var title = render.find('.full-start-new__title');  
+        if (!right.length) return;  
+        var title = right.find('.full-start-new__title');  
         var buttons = render.find('.full-start-new__buttons');  
-        if (!right.length || !title.length || !buttons.length) return;  
-        var relDate = movie.release_date || movie.first_air_date || '';  
-        var year = relDate ? relDate.slice(0, 4) : '';  
-        var runtimeRaw = (movie.episode_run_time || [])[0] || movie.runtime || 0;  
-        var runtime = formatRuntime(runtimeRaw);  
-        var pg = render.find('.full-start__pg').not('.hide').text().trim();  
-        var countries = (movie.production_countries || []).slice(0, 2).map(function (c) {  
-            var k = 'country_' + (c.iso_3166_1 || '').toLowerCase();  
-            var t = Lampa.Lang.translate(k);  
-            return (t && t !== k) ? t : (c.iso_3166_1 || '');  
-        }).filter(Boolean);  
+        var infoParts = buildInfoParts(movie, isTv);  
         var genreLabels = getGenreLabels(movie, 2);  
-        var tmdbRating = movie.vote_average ? parseFloat(movie.vote_average) : 0;  
-        var infoParts = [];  
-        if (year) infoParts.push(year);  
-        if (runtime) infoParts.push(runtime);  
-        if (countries.length) infoParts.push(countries.join(', '));  
         if (genreLabels.length) infoParts.push(genreLabels.join(', '));  
-        if (pg) infoParts.push(pg);  
+        var tmdbRating = parseFloat((movie.vote_average || 0) + '');  
+        if (tmdbRating >= 1) infoParts.push(tmdbRating.toFixed(1) + ' TMDB');  
         var currentKP = null;  
         var currentQuality = null;  
         var infoEl = $('<span class="fsc-serial-badge"></span>');  
         function rebuildInfo() {  
             var parts = infoParts.slice();  
-            if (currentKP !== null && currentKP >= 1) parts.push(currentKP.toFixed(1) + ' KP');  
-            else if (tmdbRating >= 1) parts.push(tmdbRating.toFixed(1) + ' TMDB');  
+            if (currentKP >= 1) parts.push(currentKP.toFixed(1) + ' KP');  
             if (currentQuality) parts.push(currentQuality);  
             infoEl.text(parts.join(' • '));  
+            infoEl.toggle(parts.length > 0);  
         }  
         rebuildInfo();  
-        var foundKP = false, foundQuality = false;  
-        watchFor(render, token, function () {  
-            if (!foundKP) { var el = render.find('.rate--kp:not(.hide)'); if (el.length) { var v = extractRate(el); if (v !== null) { currentKP = v; rebuildInfo(); foundKP = true; } } }  
-            if (!foundQuality) { var el2 = render.find('.tag--quality'); if (el2.length) { var v2 = extractText(el2); if (v2) { currentQuality = v2; rebuildInfo(); foundQuality = true; } } }  
-            return foundKP && foundQuality;  
+        collectAsyncInfo(render, token, ['kp', 'quality'], function (key, val) {  
+            if (key === 'kp') currentKP = val;  
+            else if (key === 'quality') currentQuality = val;  
+            rebuildInfo();  
         });  
         var serialEl = null;  
         if (isTv) {  
@@ -402,12 +390,8 @@
         }  
         var movieStatusEl = null;  
         if (!isTv) {  
-            var movieStatus = movie.status || '';  
-            if (movieStatus && movieStatus.toLowerCase() !== 'released') {  
-                var movieParts = [tvStatusLabel(movieStatus)];  
-                if (movie.release_date) movieParts.push(Lampa.Utils.parseTime(movie.release_date).short);  
-                movieStatusEl = $('<span class="fsc-serial-badge"></span>').text(movieParts.join(' • '));  
-            }  
+            var movieParts = buildMovieStatusParts(movie);  
+            if (movieParts.length) movieStatusEl = $('<span class="fsc-serial-badge"></span>').text(movieParts.join(' • '));  
         }  
         var reactEl = buildReactionsEl(reactions, 'fsc-serial-badge');  
         var main = $('<div class="fsc-main"></div>');  
@@ -422,20 +406,8 @@
         if (!movie.backdrop_path && movie.poster_path)  
             right.prepend($('<img class="fsc-poster-fallback">').attr('src', Lampa.TMDB.image('t/p/original' + movie.poster_path)));  
         removeMetadataRows(render);  
-        watchFor(render, token, function () { return removeMetadataRows(render); });  
-        if (movie.id) {  
-            var rawHtml = title.html();  
-            var titleText = title.text().trim();  
-            var formatted = formatTitleTV(titleText);  
-            var origHtml = formatted !== null ? formatted : rawHtml;  
-            if (formatted !== null) { title.html(origHtml); title.addClass('fsc-title-split'); }  
-            fetchImages(isTv ? 'tv' : 'movie', movie.id, token, function (cached) {  
-                if (cached.logo) {  
-                    title.html('<img class="fsc-logo" src="' + cached.logo + '" alt="">');  
-                    title.removeClass('fsc-title-split');  
-                }  
-            });  
-        }  
+        watchFor(render, token, function () { removeMetadataRows(render); return false; });  
+        setupTitle(title, movie, isTv ? 'tv' : 'movie', token, 'fsc-title-split');  
         if (fullComp.scroll && !fullComp.scroll._fscWrapped) {  
             fullComp.scroll._fscWrapped = true;  
             var origOnScroll = fullComp.scroll.onScroll;  
@@ -543,7 +515,7 @@
                 if (event.name === 'black_style' || event.name === 'cub_theme') applyThemeStyle(32);  
             });  
         } else {  
-            document.head.insertAdjacentHTML('beforeend', '<style>body.fsc--open .background{opacity:0!important;transition:none!important;}body.fsc--open.fsc--scrolled .background{opacity:1!important;transition:opacity 0.4s!important;}body.fsc--open:not(.fsc--scrolled) .head{background:transparent!important;}body.fsc--open .full-start-new{position:relative!important;overflow:visible!important;}body.fsc--open .full-start-new__body{min-height:calc(100vh - 6em)!important;align-items:stretch!important;justify-content:center!important;overflow:visible!important;}body.fsc--open .full-start-new__right{display:flex!important;flex-direction:column!important;min-height:calc(100vh - 6em)!important;justify-content:flex-end!important;align-items:center!important;text-align:center!important;padding-bottom:0.8em!important;overflow:visible!important;position:relative!important;}body.fsc--open.fsc--scrolled .full-start-new__right{min-height:0!important;}body.fsc--open .full-start-new__left{display:none!important;}body.fsc--open .full-start-new__right>*:not(.fsc-main):not(.fsc-poster-fallback):not(.fsc-reactions-badge){display:none!important;}.fsc-main{display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;margin-bottom:0.2em!important;width:100%!important;}body.fsc--open.fsc--scrolled .fsc-main{display:none!important;}body.fsc--open .full-start-new__title{text-align:center!important;max-width:100%!important;text-shadow:0 2px 12px rgba(0,0,0,0.95)!important;margin-bottom:0.15em!important;display:block!important;overflow:hidden!important;white-space:nowrap!important;text-overflow:ellipsis!important;-webkit-line-clamp:unset!important;line-clamp:unset!important;}body.fsc--open .full-start-new__title.fsc-title-split{white-space:normal!important;text-overflow:clip!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;line-clamp:2!important;}.fsc-logo{max-width:18em!important;max-height:5em!important;object-fit:contain!important;}.fsc-center-row{display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:center!important;margin-bottom:0.2em!important;}.fsc-serial-badge{display:inline-flex!important;align-items:center!important;height:1.5em!important;padding:0 0.5em!important;background:rgba(0,0,0,0.65)!important;color:#fff!important;font-size:1.25em!important;font-weight:600!important;border-radius:0.35em!important;white-space:nowrap!important;box-sizing:border-box!important;border:1px solid rgba(255,255,255,0.2)!important;margin:0.05em!important;text-shadow:none!important;}.fsc-poster-fallback{flex:1 1 0!important;min-height:0!important;max-width:60%!important;object-fit:cover!important;object-position:center top!important;margin-bottom:0.5em!important;border-radius:1em!important;}.fsc-react-icon{width:1em!important;height:1em!important;flex-shrink:0!important;}.fsc-reactions-badge{position:absolute!important;bottom:1em!important;right:0!important;z-index:10!important;}body.fsc--open.fsc--scrolled .fsc-reactions-badge{display:none!important;}body.fsc--open .fsc-main .full-start-new__buttons{margin-top:0.5em!important;}</style>');  
+            document.head.insertAdjacentHTML('beforeend', '<style>body.fsc--open .background{opacity:1!important;transition:opacity 0.4s!important;}body.fsc--open.fsc--scrolled .background{opacity:0!important;}body.fsc--open:not(.fsc--scrolled) .head{background:transparent!important;}body.fsc--open .full-start-new{position:relative!important;overflow:visible!important;}body.fsc--open .full-start-new__body{min-height:calc(100vh - 6em)!important;align-items:stretch!important;justify-content:center!important;overflow:visible!important;}body.fsc--open .full-start-new__right{display:flex!important;flex-direction:column!important;min-height:calc(100vh - 6em)!important;justify-content:flex-end!important;align-items:center!important;text-align:center!important;padding-bottom:0.8em!important;overflow:visible!important;position:relative!important;}body.fsc--open.fsc--scrolled .full-start-new__right{min-height:0!important;}body.fsc--open .full-start-new__left{display:none!important;}body.fsc--open .full-start-new__right>*:not(.fsc-main):not(.fsc-poster-fallback):not(.fsc-reactions-badge){display:none!important;}.fsc-main{display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;margin-bottom:0.2em!important;width:100%!important;}body.fsc--open.fsc--scrolled .fsc-main{display:none!important;}body.fsc--open .full-start-new__title{text-align:center!important;max-width:100%!important;text-shadow:0 2px 12px rgba(0,0,0,0.95)!important;margin-bottom:0.15em!important;display:block!important;overflow:hidden!important;white-space:nowrap!important;text-overflow:ellipsis!important;-webkit-line-clamp:unset!important;line-clamp:unset!important;}body.fsc--open .full-start-new__title.fsc-title-split{white-space:normal!important;text-overflow:clip!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;line-clamp:2!important;}.fsc-logo{max-width:18em!important;max-height:5em!important;object-fit:contain!important;}.fsc-center-row{display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:center!important;margin-bottom:0.2em!important;}.fsc-serial-badge{display:inline-flex!important;align-items:center!important;height:1.5em!important;padding:0 0.5em!important;background:rgba(0,0,0,0.65)!important;color:#fff!important;font-size:1.25em!important;font-weight:600!important;border-radius:0.35em!important;white-space:nowrap!important;box-sizing:border-box!important;border:1px solid rgba(255,255,255,0.2)!important;margin:0.05em!important;text-shadow:none!important;}.fsc-poster-fallback{flex:1 1 0!important;min-height:0!important;max-width:60%!important;object-fit:cover!important;object-position:center top!important;margin-bottom:0.5em!important;border-radius:1em!important;}.fsc-react-icon{width:1em!important;height:1em!important;flex-shrink:0!important;}.fsc-reactions-badge{position:absolute!important;bottom:1em!important;right:0!important;z-index:10!important;}body.fsc--open.fsc--scrolled .fsc-reactions-badge{display:none!important;}body.fsc--open .fsc-main .full-start-new__buttons{margin-top:0.5em!important;}</style>');  
         }  
         Lampa.Listener.follow('full', function (e) {  
             if (e.type !== 'complite') return;  
