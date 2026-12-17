@@ -1,581 +1,65 @@
-(function () {  
-    if (window.fullCardMerged) return;  
-    window.fullCardMerged = true;  
-    var network = new Lampa.Reguest();  
-    var imgCache = Lampa.Storage.cache('fcm_images', 200, {});  
-    var currentToken = null;  
-    var watchers = [];  
-    var fullTimer = null;  
-    var renderTimer = null;  
-    var focusTimer = null;  
-    var lastBtn = null;  
-    var currentFullComp = null;  
-    function tvStatusLabel(status) {  
-        return Lampa.Lang.translate('tv_status_' + status.toLowerCase().replace(/ /g, '_'));  
+(function() {  
+    if (window.cleanTweaks) return;  
+    window.cleanTweaks = true;  
+  
+    // === Флаги отключения встроенных плагинов (НОВОЕ) ===  
+    // Работают только если ваш плагин загружается РАНЬШЕ встроенных.  
+    // Если плагин всё равно появляется — значит он загрузился первым, флаг не поможет.  
+    window.plugin_shots_ready = true;      // шортсы (короткие видео) — у вас уже было  
+    window.plugin_client_dnla = true;      // НОВОЕ: DLNA-клиент. Уберите, если транслируете на ТВ через DLNA  
+    window.plugin_iptv_ready = true;       // НОВОЕ: IPTV. Уберите, если смотрите IPTV  
+    window.plugin_record_ready = true;     // НОВОЕ: запись эфира/радио. Уберите, если пользуетесь записью  
+    window.plugin_snow_ready = true;       // НОВОЕ: новогодний снег и гирлянда  
+    window.plugin_halloween_ready = true;  // НОВОЕ: хэллоуинское оформление  
+  
+    Object.assign(window.lampa_settings || (window.lampa_settings = {}), {  
+        torrents_use: true,  
+        feed: false,  
+        services: false,   // это также блокирует загрузку плагинов /plugin/sport и /plugin/tsarea с cub.red  
+        lang_use: false,  
+        white_use: false,  
+        read_only: false,  
+        demo: false  
+        // iptv: true,    // НОВОЕ (опционально): не скачивать вообще /plugin/shots, /plugin/sport, /plugin/tsarea.  
+                         // Раскомментируйте, если IPTV точно не нужен — тогда скрипты даже не загрузятся с сервера  
+    });  
+  
+    Object.assign(window.lampa_settings.disable_features || (window.lampa_settings.disable_features = {}), {  
+        dmca: true,  
+        lgbt: true,  
+        ai: true,  
+        subscribe: true,  
+        blacklist: true,  
+        persons: true,  
+        ads: true,  
+        remote_configuration: true,  
+        friends: true,     // НОВОЕ: кнопка «Друзья» в шапке + рекомендации друзей в уведомлениях  
+        kinopoisk: true    // НОВОЕ: кнопка «Смотреть на Кинопоиске» в карточках из списка CUB  
+        // reactions: true,        // НОВОЕ (опционально): реакции в карточке и плеере  
+        // discuss: true,          // НОВОЕ (опционально): обсуждения/комментарии CUB  
+        // trailers: true,         // НОВОЕ (опционально): трейлеры в карточке  
+        // install_proxy: true     // НОВОЕ (опционально): НЕ включайте, если нужен TMDB-прокси для ru/by  
+    });  
+  
+    function hideItems() {  
+        $('.menu .menu__item[data-action="catalog"],.menu .menu__item[data-action="relise"],.menu .menu__item[data-action="timetable"],.menu .menu__item[data-action="about"],.menu .menu__item[data-action="mytorrents"]').remove();  
+        var editItem = $('.menu [data-action="edit"]').detach();  
+        if (editItem.length) $('.menu .nosort:first .menu__list').append(editItem); // НОВОЕ: guard на случай, если пункт «Редактировать» отсутствует  
+        var lastNosort = $('.menu .nosort:last');  
+        lastNosort.prev('.menu__split').remove();  
+        lastNosort.remove();  
     }  
-    function formatRuntime(minutesTotal) {  
-        if (!minutesTotal || minutesTotal <= 0) return '';  
-        var hours = Math.floor(minutesTotal / 60);  
-        return (hours > 0 ? hours + 'ч ' : '') + (minutesTotal % 60) + 'м';  
-    }  
-    function formatBudget(budget) {  
-        if (!budget || budget <= 0) return '';  
-        if (budget >= 1000000000) return Math.round(budget / 100000000) / 10 + ' млрд $';  
-        if (budget >= 1000000) return Math.round(budget / 1000000) + ' млн $';  
-        return Math.round(budget / 1000) + ' тыс $';  
-    }  
-    var FORMAT_PATTERNS = [': ', ' - ', ' –', ' —'];  
-    function formatTitle(text) {  
-        if (!text || text.length <= 30) return null;  
-        for (var i = 0; i < FORMAT_PATTERNS.length; i++) {  
-            var sep = FORMAT_PATTERNS[i];  
-            var idx = text.indexOf(sep);  
-            if (idx > 2 && idx + sep.length < text.length - 2) {  
-                var part2 = text.slice(idx + sep.length);  
-                if (part2.length >= 3) return [text.slice(0, idx), part2];  
-            }  
-        }  
-        return null;  
-    }  
-    function getGenreLabels(movie, max) {  
-        var isTv = !!movie.name;  
-        var genres = movie.genres || [];  
-        var ids = genres.map(function (g) { return typeof g === 'object' ? g.id : g; });  
-        var priority = null;  
-        if (ids.indexOf(16) !== -1 && movie.original_language === 'ja') priority = 'Аниме';  
-        else if (ids.indexOf(10763) !== -1) priority = 'Новости';  
-        else if (ids.indexOf(10767) !== -1) priority = 'Ток-шоу';  
-        else if (ids.indexOf(10764) !== -1) priority = 'Реалити-шоу';  
-        else if (ids.indexOf(99) !== -1) priority = 'Документальный';  
-        else if (ids.indexOf(10766) !== -1) priority = 'Мыльная опера';  
-        else if (ids.indexOf(16) !== -1) priority = isTv ? 'Мультсериал' : 'Мультфильм';  
-        var result = [];  
-        if (priority) result.push(priority);  
-        for (var i = 0; i < genres.length && result.length < (max || 2); i++) {  
-            var g = genres[i];  
-            if (!g) continue;  
-            var gId = typeof g === 'object' ? g.id : g;  
-            if ((priority === 'Аниме' || priority === 'Мультсериал' || priority === 'Мультфильм') && gId === 16) continue;  
-            var name = Lampa.Utils.capitalizeFirstLetter(typeof g === 'object' ? g.name : g);  
-            if (name && result.indexOf(name) === -1) result.push(name);  
-        }  
-        return result;  
-    }  
-    function buildTvStatus(movie) {  
-        var lastEpisode = movie.last_episode_to_air;  
-        var currentSeason = lastEpisode ? lastEpisode.season_number : 0;  
-        var totalSeasons = movie.number_of_seasons || 0;  
-        var totalEpisodes = movie.number_of_episodes || 0;  
-        var airedTotal = 0;  
-        if (movie.seasons && lastEpisode) {  
-            for (var si = 0; si < movie.seasons.length; si++) {  
-                var season = movie.seasons[si];  
-                if (season.season_number > 0 && season.season_number < currentSeason) airedTotal += season.episode_count || 0;  
-            }  
-            airedTotal += lastEpisode.episode_number || 0;  
-        }  
-        var hasNextEpisode = false;  
-        var nextEpisodeText = '';  
-        var nextEpisode = movie.next_episode_to_air;  
-        if (nextEpisode && nextEpisode.air_date) {  
-            var daysLeft = Math.ceil((Lampa.Utils.parseToDate(nextEpisode.air_date).getTime() - Date.now()) / 86400000);  
-            if (daysLeft > 0) {  
-                hasNextEpisode = true;  
-                nextEpisodeText = Lampa.Lang.translate('full_next_episode') + ': ' + Lampa.Utils.parseTime(nextEpisode.air_date).short + ' / ' + Lampa.Lang.translate('full_episode_days_left') + ': ' + daysLeft;  
-            }  
-        }  
-        var parts = [];  
-        if (movie.status && !(movie.status === 'Returning Series' && hasNextEpisode)) parts.push(tvStatusLabel(movie.status));  
-        if (totalSeasons > 0) parts.push(Lampa.Lang.translate('title_seasons') + ': ' + (currentSeason > 0 && currentSeason < totalSeasons ? currentSeason + '/' + totalSeasons : totalSeasons));  
-        if (totalEpisodes > 0) parts.push(Lampa.Lang.translate('title_episodes') + ': ' + (airedTotal > 0 && airedTotal < totalEpisodes ? airedTotal + '/' + totalEpisodes : totalEpisodes));  
-        return { parts: parts, hasNextEpisode: hasNextEpisode, nextEpisodeText: nextEpisodeText };  
-    }  
-    function buildInfoParts(movie) {  
-        var parts = [];  
-        var relise = (movie.release_date || movie.first_air_date || '') + '';  
-        if (relise) parts.push(relise.slice(0, 4));  
-        if (movie.runtime > 0) parts.push(formatRuntime(movie.runtime));  
-        var countries = (movie.production_countries || []).slice(0, 2).map(function (c) {  
-            return Lampa.Lang.translate('country_' + (c.iso_3166_1 || '').toLowerCase()) || c.name;  
-        }).filter(Boolean);  
-        if (countries.length) parts.push(countries.join(', '));  
-        return parts;  
-    }  
-    function buildMovieStatusParts(movie) {  
-        var parts = [];  
-        if (movie.status && movie.status.toLowerCase() !== 'released') {  
-            parts.push(tvStatusLabel(movie.status));  
-            if (movie.release_date) parts.push(Lampa.Utils.parseTime(movie.release_date).short);  
-        }  
-        return parts;  
-    }  
-    function buildReactionsEl(reactionsData, badgeClass) {  
-        if (!Lampa.Storage.field('card_interfice_reactions') || (window.lampa_settings && window.lampa_settings.disable_features && window.lampa_settings.disable_features.reactions)) return null;  
-        if (!reactionsData || !reactionsData.result || !reactionsData.result.length) return null;  
-        var map = {};  
-        reactionsData.result.forEach(function (r) { map[r.type] = r.counter || 0; });  
-        var think = map.think || 0;  
-        var pos = (map.fire || 0) + (map.nice || 0) + Math.floor(think / 2);  
-        var neg = (map.bore || 0) + (map.shit || 0) + Math.ceil(think / 2);  
-        if (!pos && !neg) return null;  
-        var base = Lampa.Utils.protocol() + Lampa.Manifest.cub_domain + '/img/reactions/';  
-        var el = $('<span class="' + badgeClass + ' fcm-reactions-badge"></span>');  
-        el.html('<span style="display:inline-flex;align-items:center;' + (pos > neg ? 'color:#6fcf6f' : 'color:#fff') + '"><img class="fcm-react-icon" src="' + base + 'fire.svg" style="margin-right:0.2em">' + Lampa.Utils.bigNumberToShort(pos) + '</span><span style="color:#fff;margin:0 0.3em">•</span><span style="display:inline-flex;align-items:center;' + (neg > pos ? 'color:#e05555' : 'color:#fff') + '"><img class="fcm-react-icon" src="' + base + 'shit.svg" style="margin-right:0.2em">' + Lampa.Utils.bigNumberToShort(neg) + '</span>');  
-        return el;  
-    }  
-    function removeMetadataRows(render) {  
-        var titles = [Lampa.Lang.translate('title_metadata'), Lampa.Lang.translate('title_moods')];  
-        render.find('.items-line__title').each(function () {  
-            if (titles.indexOf($(this).text().trim()) !== -1) $(this).closest('.items-line').remove();  
+  
+    function run() {  
+        document.head.insertAdjacentHTML('beforeend', '<style>.head .open--broadcast,.head .open--profile,.head .notice--icon{display:none!important}.button--options{display:none!important}</style>');  
+        hideItems();  
+        Lampa.Listener.follow('menu', function(event) {  
+            if (event.type === 'end') hideItems();  
         });  
     }  
-    function clearWatchers() {  
-        for (var i = 0; i < watchers.length; i++) watchers[i].disconnect();  
-        watchers = [];  
-    }  
-    function watchFor(render, token, check) {  
-        var done = false;  
-        var node = render[0] || render;  
-        var watcher;  
-        function run() {  
-            if (done || currentToken !== token) return;  
-            done = check();  
-            if (done) watcher.disconnect();  
-        }  
-        if (typeof MutationObserver === 'undefined' || !node) {  
-            var attempts = 0;  
-            var timer = null;  
-            var poll = function () {  
-                if (done || currentToken !== token || attempts > 30) return;  
-                attempts++;  
-                run();  
-                if (!done) timer = setTimeout(poll, 500);  
-            };  
-            poll();  
-            watcher = { disconnect: function () { done = true; if (timer) clearTimeout(timer); } };  
-        } else {  
-            var observer = new MutationObserver(run);  
-            observer.observe(node, { childList: true, subtree: true });  
-            watcher = { disconnect: function () { done = true; observer.disconnect(); } };  
-            run();  
-        }  
-        watchers.push(watcher);  
-        return watcher;  
-    }  
-    function extractRate(el) {  
-        var v = parseFloat(el.find('> div').eq(0).text().replace(',', '.'));  
-        return (!isNaN(v) && v > 0) ? v : null;  
-    }  
-    function collectAsyncInfo(render, token, keys, onFound) {  
-        var targets = {  
-            kp: '.rate--kp:not(.hide)',  
-            imdb: '.rate--imdb:not(.hide)',  
-            pg: '.full-start__pg',  
-            quality: '.tag--quality'  
-        };  
-        var found = {};  
-        watchFor(render, token, function () {  
-            var all = true;  
-            for (var i = 0; i < keys.length; i++) {  
-                var key = keys[i];  
-                if (found[key]) continue;  
-                var el = render.find(targets[key]);  
-                var v = null;  
-                if (el.length) {  
-                    if (key === 'kp' || key === 'imdb') v = extractRate(el);  
-                    else v = el.text().trim() || null;  
-                }  
-                if (v) { found[key] = true; onFound(key, v); }  
-                else all = false;  
-            }  
-            return all;  
-        });  
-    }  
-    function pickPoster(posters) {  
-        var textless = (posters || []).filter(function (p) {  
-            return p.file_path && p.file_path.slice(-4) !== '.svg' && p.iso_639_1 === null;  
-        }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
-        return textless.length ? Lampa.TMDB.image('t/p/original' + textless[0].file_path) : null;  
-    }  
-    function pickLogo(logos) {  
-        var ru = (logos || []).filter(function (l) {  
-            return l.file_path && l.file_path.slice(-4) !== '.svg' && l.iso_639_1 === 'ru';  
-        }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
-        return ru.length ? Lampa.TMDB.image('t/p/original' + ru[0].file_path) : null;  
-    }  
-    function fetchImages(movie, mediaType, token, callback) {  
-        var key = mediaType + '_' + movie.id;  
-        if (imgCache[key]) { callback(imgCache[key]); return; }  
-        var url = Lampa.TMDB.api((mediaType === 'tv' ? 'tv/' : 'movie/') + movie.id + '/images?include_image_language=ru,null');  
-        network.silent(url, function (data) {  
-            if (currentToken !== token) return;  
-            var result = { logo: pickLogo(data && data.logos), poster: pickPoster(data && data.posters) };  
-            imgCache[key] = result;  
-            callback(result);  
-        }, function () {}, false, { cache: { life: 1440 }, timeout: 5000 });  
-    }  
-    function setupTitle(titleEl, movie, mediaType, token, splitClass, logoClass) {  
-        var text = movie.title || movie.name || '';  
-        var parts = formatTitle(text);  
-        if (parts) {  
-            titleEl.addClass(splitClass);  
-            titleEl.text(parts[0]);  
-            titleEl.append($('<div></div>').text(parts[1]));  
-        } else {  
-            titleEl.text(text);  
-        }  
-        fetchImages(movie, mediaType, token, function (imgs) {  
-            if (currentToken !== token || !imgs.logo) return;  
-            titleEl.empty().removeClass(splitClass);  
-            titleEl.append($('<img class="' + logoClass + '">').attr('src', imgs.logo));  
-        });  
-    }  
-    var styleEl = null;  
-    function applyThemeStyle(gradientPercent) {  
-        var computed = getComputedStyle(document.body).backgroundColor;  
-        var match = computed && computed.match(/(\d+),\s*(\d+),\s*(\d+)/);  
-        var baseRgb = match ? match[1] + ',' + match[2] + ',' + match[3] : (Lampa.Storage.field('black_style') ? '0,0,0' : '29,31,32');  
-        var gp = gradientPercent || 32;  
-        if (!styleEl) {  
-            styleEl = document.createElement('style');  
-            document.head.appendChild(styleEl);  
-        }  
-        styleEl.textContent = 'body.fcm--open .full-start-new__poster{position:relative!important;overflow:hidden!important;padding-bottom:150%!important;background:transparent!important;}' +  
-            'body.fcm--open .full-start-new__img{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:cover!important;}' +  
-            'body.fcm--open .full--poster.fcm-loading{opacity:0!important;}' +  
-            'body.fcm--open .full-start-new__poster::after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;height:' + gp + '%!important;background:linear-gradient(to bottom,rgba(' + baseRgb + ',0) 0%,rgba(' + baseRgb + ',1) 100%)!important;pointer-events:none!important;z-index:1!important;}' +  
-            'body.fcm--open .full-start-new__right{position:relative!important;z-index:2!important;border-radius:0!important;background:transparent!important;padding-top:0.6em!important;display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;}' +  
-            'body.fcm--open .full-start-new__right>*:not(.fcm-row):not(.full-start-new__buttons){display:none!important;}' +  
-            '.fcm-row{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.35em;}' +  
-            '.fcm-row:empty{display:none;}' +  
-            '.fcm-row--title{margin-bottom:.15em;}' +  
-            '.fcm-title-text{font-size:2em;font-weight:600;line-height:1.15;text-shadow:0 2px 10px rgba(0,0,0,.9);}' +  
-            '.fcm-title-split{white-space:normal!important;}' +  
-            '.fcm-logo{max-width:16em;max-height:4.5em;object-fit:contain;}' +  
-            '.fcm-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
-            '.fcm-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;font-size:1.05em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
-            '.fcm-row--next-episode .fcm-badge{max-width:92%;white-space:normal;text-align:center;}' +  
-            '.fcm-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
-            'body.fcm--open .full-start-new__buttons{margin-top:.6em!important;order:99!important;}';  
-    }  
-    function buildMobileCard(render, movie, isTv, reactions, token) {  
-        var right = render.find('.full-start-new__right');  
-        if (!right.length) return;  
-        var posterImg = render.find('.full--poster')[0];  
-        if (posterImg) {  
-            var origLoad = posterImg.onload;  
-            var origErr = posterImg.onerror;  
-            posterImg.classList.add('fcm-loading');  
-            posterImg.onload = function () {  
-                posterImg.classList.remove('fcm-loading');  
-                if (origLoad) origLoad.call(posterImg);  
-            };  
-            posterImg.onerror = function () {  
-                posterImg.classList.remove('fcm-loading');  
-                if (origErr) origErr.call(posterImg);  
-            };  
-        }  
-        var titleSpan = $('<span class="fcm-title-text"></span>');  
-        var rowTitle = $('<div class="fcm-row fcm-row--title"></div>').append(titleSpan);  
-        var rowTagline = $('<div class="fcm-row fcm-row--tagline"></div>');  
-        if (movie.tagline) rowTagline.append($('<span class="fcm-tagline"></span>').text(movie.tagline));  
-        var rowStatus = $('<div class="fcm-row fcm-row--status"></div>');  
-        var rowNextEpisode = $('<div class="fcm-row fcm-row--next-episode"></div>');  
-        if (isTv) {  
-            var tvStatus = buildTvStatus(movie);  
-            tvStatus.parts.forEach(function (p) {  
-                rowStatus.append($('<span class="fcm-badge"></span>').text(p));  
-            });  
-            if (tvStatus.hasNextEpisode) rowNextEpisode.append($('<span class="fcm-badge"></span>').text(tvStatus.nextEpisodeText));  
-        } else {  
-            buildMovieStatusParts(movie).forEach(function (p) {  
-                rowStatus.append($('<span class="fcm-badge"></span>').text(p));  
-            });  
-        }  
-        var rowInfo = $('<div class="fcm-row fcm-row--info"></div>');  
-        var infoParts = buildInfoParts(movie);  
-        var genres = getGenreLabels(movie, 2);  
-        if (genres.length) infoParts.push(genres.join(', '));  
-        if (movie.vote_average > 0) infoParts.push('TMDB ' + movie.vote_average.toFixed(1));  
-        var infoBadge = $('<span class="fcm-badge"></span>');  
-        rowInfo.append(infoBadge);  
-        var rebuildInfo = function (extra) {  
-            var parts = infoParts.concat(extra || []);  
-            infoBadge.text(parts.join(' • '));  
-        };  
-        rebuildInfo();  
-        var rowMeta = $('<div class="fcm-row fcm-row--meta"></div>');  
-        var pgBadge = $('<span class="fcm-badge"></span>');  
-        var qualityBadge = $('<span class="fcm-badge"></span>');  
-        rowMeta.append(pgBadge).append(qualityBadge);  
-        var rowCompanies = $('<div class="fcm-row fcm-row--companies"></div>');  
-        var companies = (movie.production_companies || []).slice(0, 3).map(function (c) { return c.name; }).filter(Boolean);  
-        if (companies.length) rowCompanies.append($('<span class="fcm-badge"></span>').text(companies.join(', ')));  
-        var budget = formatBudget(movie.budget);  
-        if (budget) rowCompanies.append($('<span class="fcm-badge"></span>').text(budget));  
-        var reactionsEl = buildReactionsEl(reactions, 'fcm-badge');  
-        var rowReactions = $('<div class="fcm-row fcm-row--reactions"></div>');  
-        if (reactionsEl) rowReactions.append(reactionsEl);  
-        right.prepend(rowReactions);  
-        right.prepend(rowCompanies);  
-        right.prepend(rowMeta);  
-        right.prepend(rowInfo);  
-        right.prepend(rowNextEpisode);  
-        right.prepend(rowStatus);  
-        right.prepend(rowTagline);  
-        right.prepend(rowTitle);  
-        setupTitle(titleSpan, movie, isTv ? 'tv' : 'movie', token, 'fcm-title-split', 'fcm-logo');  
-        collectAsyncInfo(render, token, ['kp', 'imdb', 'pg', 'quality'], function (key, v) {  
-            if (key === 'kp') rebuildInfo(['KP ' + v.toFixed(1)]);  
-            if (key === 'imdb') rebuildInfo(['IMDB ' + v.toFixed(1)]);  
-            if (key === 'pg') pgBadge.text(v);  
-            if (key === 'quality') qualityBadge.text(v);  
-        });  
-        watchFor(render, token, function () { removeMetadataRows(render); return false; });  
-        fetchImages(movie, isTv ? 'tv' : 'movie', token, function (imgs) {  
-            if (currentToken !== token || !imgs.poster || !posterImg) return;  
-            posterImg.src = imgs.poster;  
-        });  
-    }  
-    function buildTvCard(render, movie, isTv, reactions, token, fullComp) {  
-        var right = render.find('.full-start-new__right');  
-        if (!right.length) return;  
-        $('.fsc-backdrop').remove();  
-        if (movie.backdrop_path) {  
-            $('body').prepend($('<img class="fsc-backdrop">').attr('src', Lampa.TMDB.image('t/p/original' + movie.backdrop_path)));  
-        }  
-        var main = $('<div class="fsc-main"></div>');  
-        var titleEl = render.find('.full-start-new__title');  
-        if (titleEl.length) main.append(titleEl);  
-        var centerRow = $('<div class="fsc-center-row"></div>');  
-        var infoEl = $('<span class="fsc-serial-badge"></span>');  
-        centerRow.append(infoEl);  
-        main.append(centerRow);  
-        var infoParts = buildInfoParts(movie);  
-        var genres = getGenreLabels(movie, 2);  
-        if (genres.length) infoParts.push(genres.join(', '));  
-        if (movie.vote_average > 0) infoParts.push('TMDB ' + movie.vote_average.toFixed(1));  
-        var extraParts = [];  
-        var rebuildInfo = function () {  
-            infoEl.text(infoParts.concat(extraParts).join(' • '));  
-        };  
-        rebuildInfo();  
-        if (isTv) {  
-            var tvStatus = buildTvStatus(movie);  
-            var serialText = tvStatus.parts.join(' • ');  
-            if (tvStatus.hasNextEpisode) serialText += (serialText ? ' • ' : '') + tvStatus.nextEpisodeText;  
-            if (serialText) centerRow.append($('<span class="fsc-serial-badge"></span>').text(serialText));  
-        } else {  
-            var statusParts = buildMovieStatusParts(movie);  
-            if (statusParts.length) centerRow.append($('<span class="fsc-serial-badge"></span>').text(statusParts.join(' • ')));  
-        }  
-        var buttons = render.find('.full-start-new__buttons');  
-        if (buttons.length) main.append(buttons);  
-        var reactionsEl = buildReactionsEl(reactions, 'fsc-reactions-badge');  
-        if (reactionsEl) right.append(reactionsEl);  
-        right.prepend(main);  
-        var posterImg = render.find('.full--poster')[0];  
-        if (posterImg && posterImg.src) {  
-            var fallback = $('<img class="fsc-poster-fallback">').attr('src', posterImg.src);  
-            right.prepend(fallback);  
-        }  
-        setupTitle(titleEl, movie, isTv ? 'tv' : 'movie', token, 'fsc-title-split', 'fsc-logo');  
-        collectAsyncInfo(render, token, ['kp', 'quality'], function (key, v) {  
-            if (key === 'kp') { extraParts.push('KP ' + v.toFixed(1)); rebuildInfo(); }  
-            if (key === 'quality') { extraParts.push(v); rebuildInfo(); }  
-        });  
-        watchFor(render, token, function () { removeMetadataRows(render); return false; });  
-        if (fullComp && fullComp.scroll && !fullComp.scroll._fscWrapped) {  
-            fullComp.scroll._fscWrapped = true;  
-            var origOnScroll = fullComp.scroll.onScroll;  
-            fullComp.scroll.onScroll = function (pos) {  
-                if (origOnScroll) origOnScroll(pos);  
-                $('body').toggleClass('fsc--scrolled', pos > 30);  
-            };  
-        }  
-    }  
-    var ICONS = {  
-        play: '<svg width="24" height="24" viewBox="0 0 48 48"><path fill="#3B82F6" d="M16.5 7.4C13 5.5 8.6 7.4 8.6 11.6v24.8c0 4.2 4.4 6.1 7.9 4.2l21.8-12.4c3.5-2 3.5-6.4 0-8.4z"/></svg>',  
-        '.view--torrent': '<svg width="24" height="24" viewBox="0 0 48 48"><path fill="#4caf50" d="M23.501,44.125c11.016,0,20-8.984,20-20c0-11.015-8.984-20-20-20c-11.016,0-20,8.985-20,20C3.501,35.141,12.485,44.125,23.501,44.125z"/><path fill="#fff" d="M43.252,27.114C39.718,25.992,38.055,19.625,34,11l-7,1.077c1.615,4.905,8.781,16.872,0.728,18.853C20.825,32.722,17.573,20.519,15,14l-8,2l10.178,27.081c1.991,0.67,4.112,1.044,6.323,1.044c0.982,0,1.941-0.094,2.885-0.232l-4.443-8.376c6.868,1.552,12.308-0.869,12.962-6.203c1.727,2.29,4.089,3.183,6.734,3.172C42.419,30.807,42.965,29.006,43.252,27.114z"/></svg>',  
-        '.view--trailer': '<svg width="24" height="24" viewBox="0 0 48 48"><path d="M47.044 12.3709C46.7726 11.3497 46.2378 10.4178 45.493 9.66822C44.7483 8.91869 43.8197 8.37791 42.8003 8.1C39.0476 7.09091 24.0476 7.09091 24.0476 7.09091C24.0476 7.09091 9.04761 7.09091 5.29488 8.1C4.27547 8.37791 3.34693 8.91869 2.60218 9.66822C1.85744 10.4178 1.32262 11.3497 1.05124 12.3709C0.0476075 16.14 0.0476074 24 0.0476074 24C0.0476074 24 0.0476075 31.86 1.05124 35.6291C1.32262 36.6503 1.85744 37.5822 2.60218 38.3318C3.34693 39.0813 4.27547 39.6221 5.29488 39.9C9.04761 40.9091 24.0476 40.9091 24.0476 40.9091C24.0476 40.9091 39.0476 40.9091 42.8003 39.9C43.8197 39.6221 44.7483 39.0813 45.493 38.3318C46.2378 37.5822 46.7726 36.6503 47.044 35.6291C48.0476 31.86 48.0476 24 48.0476 24C48.0476 24 48.0476 16.14 47.044 12.3709Z" fill="#FF0302"/><path d="M19.1385 31.1373V16.8628L31.684 24.0001L19.1385 31.1373Z" fill="#FEFEFE"/></svg>'  
-    };  
-    function setIcon(btn, svg) {  
-        var old = btn.find('svg');  
-        if (old.length) old.replaceWith(svg);  
-    }  
-    function trackFocus(el, start) {  
-        el.on('hover:focus hover:hover hover:touch', function (ev) {  
-            start.last = ev.target;  
-            lastBtn = ev.target;  
-        });  
-    }  
-    function makeClone(src, selector, start) {  
-        var clon = src.clone();  
-        clon.removeClass('hide').addClass('selector button--extracted');  
-        clon.on('hover:enter', function () { src.trigger('hover:enter'); });  
-        trackFocus(clon, start);  
-        setIcon(clon, ICONS[selector]);  
-        return clon;  
-    }  
-    function makePlayClone(card, play, start) {  
-        var clon = play.clone();  
-        clon.removeClass('hide button--play').addClass('selector button--extracted');  
-        clon.off();  
-        trackFocus(clon, start);  
-        clon.on('hover:enter', function () {  
-            var btns = card.find('.buttons--container > .button--menu-item');  
-            if (!btns.length) return;  
-            if (btns.length === 1) { btns.trigger('hover:enter'); return; }  
-            var items = [];  
-            btns.each(function () {  
-                var icon = $(this).find('svg').prop('outerHTML');  
-                items.push({  
-                    title: $(this).text(),  
-                    subtitle: $(this).data('subtitle'),  
-                    template: icon ? 'selectbox_icon' : 'selectbox_item',  
-                    icon: icon,  
-                    btn: $(this)  
-                });  
-            });  
-            Lampa.Select.show({  
-                title: Lampa.Lang.translate('settings_rest_source'),  
-                items: items,  
-                onSelect: function (a) { a.btn.trigger('hover:enter'); },  
-                onLong: function () {},  
-                onBack: function () { Lampa.Controller.toggle('content'); }  
-            });  
-        });  
-        setIcon(clon, ICONS.play);  
-        return clon;  
-    }  
-    function cleanup(card) {  
-        Lampa.Storage.set('full_btn_priority', '');  
-        card.find('.full-start-new__buttons .button--priority').remove();  
-    }  
-    function buildButtons(card, start) {  
-        var cont = card.find('.full-start-new__buttons');  
-        var play = cont.find('.button--play').not('.button--extracted').first();  
-        if (!cont.length || !play.length) return;  
-        cleanup(card);  
-        cont.find('.button--extracted').remove();  
-        var torrent = card.find('.buttons--container > .view--torrent').first();  
-        var trailer = card.find('.buttons--container > .view--trailer').first();  
-        var firstBtn = null;  
-        if (torrent.length && !torrent.hasClass('hide')) {  
-            var tclon = makeClone(torrent, '.view--torrent', start);  
-            play.before(tclon);  
-            firstBtn = tclon;  
-        }  
-        var pclone = makePlayClone(card, play, start);  
-        play.before(pclone);  
-        if (!firstBtn) firstBtn = pclone;  
-        if (trailer.length && !trailer.hasClass('hide')) {  
-            var rclon = makeClone(trailer, '.view--trailer', start);  
-            pclone.after(rclon);  
-        }  
-        card.find('.buttons--container > .full-start__button').not('.view--torrent, .view--trailer').filter(function () {  
-            return !$(this).hasClass('hide');  
-        }).addClass('button--menu-item');  
-        card.find('.buttons--container > .full-start__button').addClass('hide');  
-        play.addClass('hide');  
-        if (focusTimer) clearTimeout(focusTimer);  
-        focusTimer = setTimeout(function () {  
-            Lampa.Controller.collectionSet(cont);  
-            var saved = (lastBtn && $.contains(cont[0], lastBtn)) ? lastBtn : null;  
-            Lampa.Controller.collectionFocus(saved || firstBtn[0], cont);  
-        }, 50);  
-    }  
-    function init() {  
-        var isTvPlatform = Lampa.Platform.screen('tv');  
-        document.head.insertAdjacentHTML('beforeend', '<style>.full-start-new__buttons .button--options{display:none!important}</style>');  
-        if (!isTvPlatform) {  
-            window.lampa_settings = window.lampa_settings || {};  
-            window.lampa_settings.blur_poster = false;  
-            applyThemeStyle(32);  
-            Lampa.Storage.listener.follow('change', function (event) {  
-                if (event.name === 'black_style' || event.name === 'cub_theme') applyThemeStyle(32);  
-            });  
-        } else {  
-            document.head.insertAdjacentHTML('beforeend', '<style>body.fsc--open .background{opacity:0!important;transition:none!important;}body.fsc--open .full-start__background{display:none!important;}.fsc-backdrop{position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:0!important;opacity:1!important;transition:opacity 0.4s!important;}body.fsc--open.fsc--scrolled .fsc-backdrop{opacity:0!important;}body.fsc--open .full-start-new{position:relative!important;z-index:1!important;overflow:visible!important;}body.fsc--open:not(.fsc--scrolled) .head{background:transparent!important;}body.fsc--open .full-start-new__body{min-height:calc(100vh - 6em)!important;align-items:stretch!important;justify-content:center!important;overflow:visible!important;}body.fsc--open .full-start-new__right{display:flex!important;flex-direction:column!important;min-height:calc(100vh - 6em)!important;justify-content:flex-end!important;align-items:center!important;text-align:center!important;padding-bottom:0.8em!important;overflow:visible!important;position:relative!important;}body.fsc--open.fsc--scrolled .full-start-new__right{min-height:0!important;}body.fsc--open .full-start-new__left{display:none!important;}body.fsc--open .full-start-new__right>*:not(.fsc-main):not(.fsc-poster-fallback):not(.fsc-reactions-badge){display:none!important;}.fsc-main{display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;margin-bottom:0.2em!important;width:100%!important;}body.fsc--open.fsc--scrolled .fsc-main{display:none!important;}body.fsc--open .full-start-new__title{text-align:center!important;max-width:100%!important;text-shadow:0 2px 12px rgba(0,0,0,0.95)!important;margin-bottom:0.15em!important;display:block!important;overflow:hidden!important;white-space:nowrap!important;text-overflow:ellipsis!important;-webkit-line-clamp:unset!important;line-clamp:unset!important;}body.fsc--open .full-start-new__title.fsc-title-split{white-space:normal!important;text-overflow:clip!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;line-clamp:2!important;}.fsc-logo{max-width:18em!important;max-height:5em!important;object-fit:contain!important;}.fsc-center-row{display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:center!important;margin-bottom:0.2em!important;}.fsc-serial-badge{display:inline-flex!important;align-items:center!important;height:1.5em!important;padding:0 0.5em!important;background:rgba(0,0,0,0.65)!important;color:#fff!important;font-size:1.25em!important;font-weight:600!important;border-radius:0.35em!important;white-space:nowrap!important;box-sizing:border-box!important;border:1px solid rgba(255,255,255,0.2)!important;margin:0.05em!important;text-shadow:none!important;}.fsc-poster-fallback{flex:1 1 0!important;min-height:0!important;max-width:60%!important;object-fit:cover!important;object-position:center top!important;margin-bottom:0.5em!important;border-radius:1em!important;}.fsc-react-icon{width:1em!important;height:1em!important;flex-shrink:0!important;}.fsc-reactions-badge{position:absolute!important;bottom:1em!important;right:0!important;z-index:10!important;}body.fsc--open.fsc--scrolled .fsc-reactions-badge{display:none!important;}body.fsc--open .fsc-main .full-start-new__buttons{margin-top:0.5em!important;}</style>');  
-        }  
-        Lampa.Listener.follow('full', function (e) {  
-            if (e.type !== 'complite') return;  
-            var fullComp = e.link;  
-            var token = currentToken = {};  
-            currentFullComp = fullComp;  
-            clearWatchers();  
-            var movie = (e.data && e.data.movie) || {};  
-            var reactions = e.data && e.data.reactions;  
-            var act = e.object && e.object.activity;  
-            var start = e.link && e.link.items && e.link.items[0];  
-            if (isTvPlatform) {  
-                $('body').addClass('fsc--open').removeClass('fsc--scrolled');  
-                if (!Lampa.Storage.field('card_interfice_cover')) $('body').removeClass('card--no-cover');  
-            } else {  
-                $('body').addClass('fcm--open');  
-            }  
-            clearTimeout(fullTimer);  
-            fullTimer = setTimeout(function () {  
-                if (currentToken !== token) return;  
-                var render = fullComp.render ? fullComp.render() : fullComp.activity.render();  
-                if (isTvPlatform) buildTvCard(render, movie, !!movie.first_air_date, reactions, token, fullComp);  
-                else buildMobileCard(render, movie, !!movie.name, reactions, token);  
-            }, 0);  
-            if (act) {  
-                var card = $(act.render());  
-                if (renderTimer) clearTimeout(renderTimer);  
-                renderTimer = setTimeout(function () {  
-                    if (currentToken === token) buildButtons(card, start || {});  
-                }, 100);  
-            }  
-        });  
-        Lampa.Listener.follow('activity', function (e) {  
-            if (e.type === 'archive' && e.component === 'full' && isTvPlatform) {  
-                $('body').addClass('fsc--open').removeClass('fsc--scrolled');  
-                if (!Lampa.Storage.field('card_interfice_cover')) $('body').removeClass('card--no-cover');  
-                currentFullComp = e.object && e.object.activity && e.object.activity.component;  
-            }  
-            if (e.type === 'destroy' && e.component === 'full') {  
-                clearTimeout(fullTimer);  
-                clearWatchers();  
-                $('.fsc-backdrop').remove();  
-                var destroyedComp = e.object && e.object.activity && e.object.activity.component;  
-                if (destroyedComp && destroyedComp.scroll) destroyedComp.scroll._fscWrapped = false;  
-                currentToken = null;  
-                if (isTvPlatform) {  
-                    if (destroyedComp === currentFullComp) {  
-                        currentFullComp = null;  
-                        $('body').removeClass('fsc--open fsc--scrolled');  
-                        if (!Lampa.Storage.field('card_interfice_cover')) $('body').addClass('card--no-cover');  
-                    }  
-                } else {  
-                    $('body').removeClass('fcm--open');  
-                }  
-            }  
-        });  
-        Lampa.Controller.listener.follow('toggle', function (e) {  
-            if (e.name !== 'full_start' || !lastBtn) return;  
-            if (focusTimer) clearTimeout(focusTimer);  
-            focusTimer = setTimeout(function () {  
-                if (!$.contains(document.body, lastBtn)) { lastBtn = null; return; }  
-                var cont = $(lastBtn).closest('.full-start-new__buttons');  
-                if (cont.length) {  
-                    cont.find('.button--priority').remove();  
-                    Lampa.Controller.collectionSet(cont);  
-                    Lampa.Controller.collectionFocus(lastBtn, cont);  
-                }  
-            }, 60);  
-        });  
-        Lampa.Listener.follow('app', function (e) {  
-            if (e.type === 'destroy') {  
-                if (renderTimer) clearTimeout(renderTimer);  
-                if (focusTimer) clearTimeout(focusTimer);  
-                clearWatchers();  
-                $('.fsc-backdrop').remove();  
-                lastBtn = null;  
-            }  
-        });  
-    }  
-    if (window.appready) init();  
-    else Lampa.Listener.follow('app', function (e) { if (e.type === 'ready') init(); });  
-})();
+  
+    if (window.appready) run();  
+    else Lampa.Listener.follow('app', function(event) {  
+        if (event.type === 'ready') run();  
+    });  
+})();    
