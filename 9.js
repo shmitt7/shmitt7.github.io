@@ -128,49 +128,41 @@
             }}}});  
         });  
     }  
-    function patchMain(){  
-        var original_main = Lampa.Api.main;  
-        var original_persons = Lampa.Api.partPersons;  
-        var original_keywords = Lampa.Api.partKeywords;  
-        var noop = function(){ return function(call){ call(); }; };  
-        Lampa.Api.main = function(params, oncomplite, onerror){  
-            var genres = Lampa.Api.genres || {};  
-            var saved_movie = genres.movie, saved_tv = genres.tv;  
-            if(saved_movie) genres.movie = [];  
-            if(saved_tv) genres.tv = [];  
-            Lampa.Api.partPersons = noop;  
-            Lampa.Api.partKeywords = noop;  
-            var result = original_main(params, function(results){  
-                if(saved_movie) genres.movie = saved_movie;  
-                if(saved_tv) genres.tv = saved_tv;  
-                Lampa.Api.partPersons = original_persons;  
-                Lampa.Api.partKeywords = original_keywords;  
-                results = (results || []).filter(function(line){  
-                    return line && line.title !== Lampa.Lang.translate('title_trend_week');  
-                });  
-                var status = new Lampa.Status(4);  
-                var lines = [];  
-                status.onComplite = function(){  
-                    var insertAt = results.length;  
-                    for(var i = 0; i < results.length; i++){  
-                        if(results[i] && results[i].title === Lampa.Lang.translate('title_popular_movie')){ insertAt = i; break; }  
-                    }  
-                    var extra = lines.filter(Boolean);  
-                    results.splice.apply(results, [insertAt, 0].concat(extra));  
-                    oncomplite(results);  
-                };  
-                cubLine(function(line){ lines[0] = line; status.append('cub', true); });  
-                kpLine('TOP_POPULAR_ALL', 'Сейчас смотрят Кинопоиск')(function(line){ lines[1] = line; status.append('kp1', true); });  
-                kpLine('TOP_250_MOVIES', 'Топ 250 фильмов Кинопоиск')(function(line){ lines[2] = line; status.append('kp2', true); });  
-                kpLine('TOP_250_TV_SHOWS', 'Топ 250 сериалов Кинопоиск')(function(line){ lines[3] = line; status.append('kp3', true); });  
-            }, onerror);  
-            return result;  
-        };  
+    function addRows(){  
+        Lampa.ContentRows.add({  
+            name: 'cub_now_watching',  
+            title: 'Сейчас смотрят CUB',  
+            screen: ['main'],  
+            index: 1,  
+            call: function(){ return cubLine; }  
+        });  
+        Lampa.ContentRows.add({  
+            name: 'kp_now_watching',  
+            title: 'Сейчас смотрят Кинопоиск',  
+            screen: ['main'],  
+            index: 2,  
+            call: function(){ return kpLine('TOP_POPULAR_ALL', 'Сейчас смотрят Кинопоиск'); }  
+        });  
+        Lampa.ContentRows.add({  
+            name: 'kp_top250_movies',  
+            title: 'Топ 250 фильмов Кинопоиск',  
+            screen: ['main'],  
+            index: 3,  
+            call: function(){ return kpLine('TOP_250_MOVIES', 'Топ 250 фильмов Кинопоиск'); }  
+        });  
+        Lampa.ContentRows.add({  
+            name: 'kp_top250_tv',  
+            title: 'Топ 250 сериалов Кинопоиск',  
+            screen: ['main'],  
+            index: 4,  
+            call: function(){ return kpLine('TOP_250_TV_SHOWS', 'Топ 250 сериалов Кинопоиск'); }  
+        });  
     }  
     function initPlugin(){  
         Lampa.Component.add('kinopoisk_category', categoryComponent(kpLoader));  
         Lampa.Component.add('cub_now_watching_category', categoryComponent(cubLoader));  
-        patchMain();  
+        document.head.insertAdjacentHTML('beforeend', '<style>.settings-param[data-name="content_rows_cub_now_watching"],.settings-param[data-name="content_rows_kp_now_watching"],.settings-param[data-name="content_rows_kp_top250_movies"],.settings-param[data-name="content_rows_kp_top250_tv"]{display:none!important}</style>');  
+        addRows();  
     }  
     if(window.appready) initPlugin();  
     else Lampa.Listener.follow('app', function(e){ if(e.type === 'ready') initPlugin(); });  
