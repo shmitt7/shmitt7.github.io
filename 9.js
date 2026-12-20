@@ -128,41 +128,33 @@
             }}}});  
         });  
     }  
-    function addRows(){  
-        Lampa.ContentRows.add({  
-            name: 'cub_now_watching',  
-            title: 'Сейчас смотрят CUB',  
-            screen: ['main'],  
-            index: 1,  
-            call: function(){ return cubLine; }  
-        });  
-        Lampa.ContentRows.add({  
-            name: 'kp_now_watching',  
-            title: 'Сейчас смотрят Кинопоиск',  
-            screen: ['main'],  
-            index: 2,  
-            call: function(){ return kpLine('TOP_POPULAR_ALL', 'Сейчас смотрят Кинопоиск'); }  
-        });  
-        Lampa.ContentRows.add({  
-            name: 'kp_top250_movies',  
-            title: 'Топ 250 фильмов Кинопоиск',  
-            screen: ['main'],  
-            index: 3,  
-            call: function(){ return kpLine('TOP_250_MOVIES', 'Топ 250 фильмов Кинопоиск'); }  
-        });  
-        Lampa.ContentRows.add({  
-            name: 'kp_top250_tv',  
-            title: 'Топ 250 сериалов Кинопоиск',  
-            screen: ['main'],  
-            index: 4,  
-            call: function(){ return kpLine('TOP_250_TV_SHOWS', 'Топ 250 сериалов Кинопоиск'); }  
-        });  
+    function patchMain(){  
+        var original_main = Lampa.Api.main;  
+        Lampa.Api.main = function(params, oncomplite, onerror){  
+            return original_main(params, function(results){  
+                results = results || [];  
+                var status = new Lampa.Status(4);  
+                var lines = [];  
+                status.onComplite = function(){  
+                    var insertAt = results.length;  
+                    for(var i = 0; i < results.length; i++){  
+                        if(results[i] && results[i].title === Lampa.Lang.translate('title_popular_movie')){ insertAt = i; break; }  
+                    }  
+                    var extra = lines.filter(Boolean);  
+                    results.splice.apply(results, [insertAt, 0].concat(extra));  
+                    oncomplite(results);  
+                };  
+                cubLine(function(line){ lines[0] = line; status.append('cub', true); });  
+                kpLine('TOP_POPULAR_ALL', 'Сейчас смотрят Кинопоиск')(function(line){ lines[1] = line; status.append('kp1', true); });  
+                kpLine('TOP_250_MOVIES', 'Топ 250 фильмов Кинопоиск')(function(line){ lines[2] = line; status.append('kp2', true); });  
+                kpLine('TOP_250_TV_SHOWS', 'Топ 250 сериалов Кинопоиск')(function(line){ lines[3] = line; status.append('kp3', true); });  
+            }, onerror);  
+        };  
     }  
     function initPlugin(){  
         Lampa.Component.add('kinopoisk_category', categoryComponent(kpLoader));  
         Lampa.Component.add('cub_now_watching_category', categoryComponent(cubLoader));  
-        document.head.insertAdjacentHTML('beforeend', '<style>.settings-param[data-name="content_rows_cub_now_watching"],.settings-param[data-name="content_rows_kp_now_watching"],.settings-param[data-name="content_rows_kp_top250_movies"],.settings-param[data-name="content_rows_kp_top250_tv"]{display:none!important}</style>');  
-        addRows();  
+        patchMain();  
     }  
     if(window.appready) initPlugin();  
     else Lampa.Listener.follow('app', function(e){ if(e.type === 'ready') initPlugin(); });  
