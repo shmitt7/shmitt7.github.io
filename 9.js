@@ -26,11 +26,11 @@
         friends: true,  
         kinopoisk: true  
     });  
-    Lampa.Utils.putScript(['https://cub.red/plugin/sport'], function(){}, function(){}, function(){}, false);  
     var plugins = [  
         { url: 'https://nb557.github.io/plugins/online_mod.js', name: 'Online Mod', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | github/nb557' },  
         { url: 'http://z01.online/online.js?v=2', name: 'Z01 Online', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | t/lampabyskaz' },  
         { url: 'https://bwa.ad/rc', name: 'BwaRC', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | bwa.ad' },  
+        { url: 'https://cub.red/plugin/sport', name: 'Спорт', descr: 'Раздел Спорт в меню: прямые трансляции спортивных событий | @lampa' },  
         { url: 'https://levende.github.io/lampa-plugins/anti-dmca.js', name: 'Разблокировка DMCA', descr: 'Автоматически обходит блокировку DMCA-контента | github/levende' },  
         { url: 'https://shmitt7.github.io/buttons.js', name: 'Цветные кнопки просмотра', descr: 'Раздельные цветные кнопки для источников просмотра в карточке фильма' },  
         { url: 'https://shmitt7.github.io/cardMobile.js', name: 'Карточка фильма для телефона', descr: 'Меняет визуальный вид полной карточки на телефоне' },  
@@ -39,9 +39,12 @@
         { url: 'https://shmitt7.github.io/menu.js', name: 'Плавающее меню', descr: 'Новое оформление всех меню на TV' },  
         { url: 'https://shmitt7.github.io/parser.js', name: 'Дополнительные кнопки Торрента', descr: 'Управление общедоступными парсерами. Доступ: Карточка → Торренты → кнопка µTorrent в шапке | Долгий тап на карточку → Парсер' },  
         { url: 'https://shmitt7.github.io/quality.js', name: 'Отметка качества', descr: 'Отображение доступного качества видео 4K, HD, TS' },  
-        { url: 'https://shmitt7.github.io/rating.js', name: 'Рейтинг КиноПоиск с логотипом', descr: 'Отображение рейтинга КиноПоиска в карточке' }  
+        { url: 'https://shmitt7.github.io/rating.js', name: 'Рейтинг КиноПоиск с логотипом', descr: 'Отображение рейтинга КиноПоиск с логотипом на карточке | Рейтинг без логотипа - TMDB' },  
+        { url: 'https://shmitt7.github.io/russkoe.js', name: 'Русский контент', descr: 'Добавляет категорию Русское: новинки, популярное, фильмы, сериалы, мультфильмы, реалити...' },  
+        { url: 'https://shmitt7.github.io/torrserver.js', name: 'TorrServer Free', descr: 'Просмотр торрентов через общедоступные сервера. Работает при включённом встроенном клиенте и дополнительной ссылки. Сервер автоматически переподключается при входе в торренты и в шапке появляется кнопка' }  
     ];  
-    var componentName = 'lampa_plugins_manager';  
+    var keyPrefix = 'shmitt7_';  
+    var componentName = 'shmitt7_plugins';  
     var network = new Lampa.Reguest();  
     var KP_API_URL = 'https://kinopoiskapiunofficial.tech';  
     var KP_API_KEY = '14342b35-714b-449d-bf10-30d0d9ac22e6';  
@@ -51,18 +54,15 @@
     var DIGIT = /[0-9]/;  
     var SKIP_URL = /search\/|person\/|collection\/|\/credits/;  
     var LANGS = ['en', 'ru'];  
-    var kpTmdbCache = Lampa.Storage.cache('kp_tmdb_map', 500, {});  
     function pluginKey(plugin) {  
-        return 'plugin_' + plugin.url.replace(/[^a-z0-9]/gi, '_');  
+        return keyPrefix + encodeURIComponent(plugin.url).slice(0, 60);  
     }  
     function isEnabled(key) {  
-        return Lampa.Storage.get(key, 'true') === true || Lampa.Storage.get(key, 'true') === 'true';  
+        var value = Lampa.Storage.get(key, 'true');  
+        return value === true || value === 'true';  
     }  
     function loadPlugin(plugin) {  
-        var script = document.createElement('script');  
-        script.src = plugin.url;  
-        script.async = true;  
-        document.body.appendChild(script);  
+        Lampa.Utils.putScriptAsync([plugin.url], false, function () {}, function () {}, false);  
     }  
     function loadEnabled() {  
         plugins.forEach(function (plugin) {  
@@ -81,9 +81,10 @@
     }  
     function hideItems() {  
         $('.menu .menu__item[data-action="catalog"],.menu .menu__item[data-action="relise"],.menu .menu__item[data-action="timetable"],.menu .menu__item[data-action="about"],.menu .menu__item[data-action="mytorrents"]').remove();  
-        var editItem = $('.menu [data-action="edit"]').detach();  
-        if (editItem.length) $('.menu .nosort:first .menu__list').append(editItem);  
-        var lastNosort = $('.menu .nosort:last');  
+        var menu = $('.menu');  
+        var editItem = menu.find('[data-action="edit"]').detach();  
+        if (editItem.length) menu.find('.nosort').first().find('.menu__list').append(editItem);  
+        var lastNosort = menu.find('.nosort').last();  
         lastNosort.prev('.menu__split').remove();  
         lastNosort.remove();  
     }  
@@ -131,73 +132,57 @@
         var url = Lampa.TMDB.api('search/' + method + '?query=' + encodeURIComponent(query) + '&api_key=' + Lampa.TMDB.key() + '&language=' + Lampa.Storage.field('tmdb_lang'));  
         network.silent(url, function (json) { cb(json && json.results ? json.results : []); }, function () { cb([]); }, false, {cache: {life: 1440}, timeout: 8000});  
     }  
-    function saveCache(id, card) {  
-        kpTmdbCache[id] = card;  
-        Lampa.Storage.set('kp_tmdb_map', kpTmdbCache);  
-    }  
     function resolveCard(card, cb) {  
-        var cached = kpTmdbCache[card.kinopoisk_id];  
-        if (cached) { cb(cached); return; }  
         tmdbSearch(card.method, card.kp_query_original, function (results) {  
             var best = pickBest(results, card.kp_year);  
-            if (best) {  
-                best.method = card.method;  
-                Lampa.Utils.addSource(best, 'tmdb');  
-                saveCache(card.kinopoisk_id, best);  
-                cb(best);  
-                return;  
-            }  
+            if (best) { best.method = card.method; Lampa.Utils.addSource(best, 'tmdb'); cb(best); return; }  
             tmdbSearch(card.method, card.kp_query_fallback, function (results2) {  
                 var best2 = pickBest(results2, card.kp_year);  
-                if (best2) {  
-                    best2.method = card.method;  
-                    Lampa.Utils.addSource(best2, 'tmdb');  
-                    saveCache(card.kinopoisk_id, best2);  
-                    cb(best2);  
-                    return;  
-                }  
+                if (best2) { best2.method = card.method; Lampa.Utils.addSource(best2, 'tmdb'); cb(best2); return; }  
                 cb(null);  
             });  
         });  
     }  
     function loadKpLine(type, page, cb) {  
         loadKpCollection(type, page, function (data) {  
-            var items = data.items.map(mapKpCard);  
-            var status = new Lampa.Status(items.length);  
-            var results = [];  
-            status.onComplite = function () { cb({results: results, total_pages: data.total_pages}); };  
-            items.forEach(function (card) {  
-                resolveCard(card, function (res) {  
-                    if (res) results.push(res);  
-                    status.append(card.id, true);  
+            var cards = data.items.map(mapKpCard);  
+            if (!cards.length) { cb({results: [], page: data.page, total_pages: data.total_pages}); return; }  
+            var status = new Lampa.Status(cards.length);  
+            var resolved = new Array(cards.length);  
+            status.onComplite = function () {  
+                cb({results: resolved.filter(Boolean), page: data.page, total_pages: data.total_pages});  
+            };  
+            cards.forEach(function (card, idx) {  
+                resolveCard(card, function (tmdbCard) {  
+                    resolved[idx] = tmdbCard;  
+                    status.append('i' + idx, true);  
                 });  
             });  
         }, function () { cb(null); });  
     }  
     function loadCubLine(page, cb) {  
-        var url = Lampa.Utils.protocol() + Lampa.Manifest.cub_domain + '/api/v2.2/menu/now?genres=false&page=' + page;  
+        var email = Lampa.Storage.get('account', '{}').email || '';  
+        var url = Lampa.Utils.protocol() + 'tmdb.' + Lampa.Manifest.cub_domain + '/?sort=now_playing';  
+        if (page && page > 1) url += '&page=' + page;  
+        url = Lampa.Utils.addUrlComponent(url, 'email=' + encodeURIComponent(email));  
         network.silent(url, function (json) {  
-            var items = json && json.results ? json.results : (json && json.items ? json.items : []);  
-            cb({results: items, total_pages: json && json.total_pages ? json.total_pages : 1});  
-        }, function () { cb(null); }, false, {cache: {life: 180}, timeout: 10000});  
+            var data = Lampa.Utils.addSource(json || {}, 'cub');  
+            cb({results: data.results || [], page: page || 1, total_pages: json && json.total_pages ? json.total_pages : page || 1});  
+        }, function () { cb(null); }, false, {cache: {life: 180}});  
     }  
     function categoryComponent(loader) {  
         return function (object) {  
-            var comp = new Lampa.InteractionCategory(object);  
-            comp.create = function () {  
-                var self = this;  
-                loader(object.url, object.page, function (data) {  
-                    self.build(data);  
-                }, function () {  
-                    self.empty();  
-                });  
-            };  
-            comp.nextPageReuest = function (object2, resolve, reject) {  
-                loader(object2.url, object2.page, resolve, reject);  
-            };  
-            comp.cardImgBackground = function (card) {  
-                return Lampa.Utils.cardImgBackground(card);  
-            };  
+            var comp = Lampa.Maker.make('Category', object);  
+            comp.use({  
+                onCreate: function () { loader(object.url, object.page || 1, this.build.bind(this), this.empty.bind(this)); },  
+                onNext: function (resolve, reject) { loader(object.url, object.page || 1, resolve, reject); },  
+                onInstance: function (card, data) {  
+                    card.use({  
+                        onEnter: function () { Lampa.Router.call('full', data); },  
+                        onFocus: function () { Lampa.Background.change(Lampa.Utils.cardImgBackground(data)); }  
+                    });  
+                }  
+            });  
             return comp;  
         };  
     }  
