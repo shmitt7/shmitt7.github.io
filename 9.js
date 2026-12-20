@@ -26,11 +26,11 @@
         friends: true,  
         kinopoisk: true  
     });  
+    Lampa.Utils.putScript(['https://cub.red/plugin/sport'], function () {}, function () {}, function () {}, false);  
     var plugins = [  
         { url: 'https://nb557.github.io/plugins/online_mod.js', name: 'Online Mod', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | github/nb557' },  
         { url: 'http://z01.online/online.js?v=2', name: 'Z01 Online', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | t/lampabyskaz' },  
         { url: 'https://bwa.ad/rc', name: 'BwaRC', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | bwa.ad' },  
-        { url: 'https://cub.red/plugin/sport', name: 'Спорт', descr: 'Раздел Спорт в меню: прямые трансляции спортивных событий | @lampa' },  
         { url: 'https://levende.github.io/lampa-plugins/anti-dmca.js', name: 'Разблокировка DMCA', descr: 'Автоматически обходит блокировку DMCA-контента | github/levende' },  
         { url: 'https://shmitt7.github.io/buttons.js', name: 'Цветные кнопки просмотра', descr: 'Раздельные цветные кнопки для источников просмотра в карточке фильма' },  
         { url: 'https://shmitt7.github.io/cardMobile.js', name: 'Карточка фильма для телефона', descr: 'Меняет визуальный вид полной карточки на телефоне' },  
@@ -54,6 +54,7 @@
     var DIGIT = /[0-9]/;  
     var SKIP_URL = /search\/|person\/|collection\/|\/credits/;  
     var LANGS = ['en', 'ru'];  
+    var kpTmdbCache = Lampa.Storage.cache('kp_tmdb_map', 500, {});  
     function pluginKey(plugin) {  
         return keyPrefix + encodeURIComponent(plugin.url).slice(0, 60);  
     }  
@@ -132,13 +133,22 @@
         var url = Lampa.TMDB.api('search/' + method + '?query=' + encodeURIComponent(query) + '&api_key=' + Lampa.TMDB.key() + '&language=' + Lampa.Storage.field('tmdb_lang'));  
         network.silent(url, function (json) { cb(json && json.results ? json.results : []); }, function () { cb([]); }, false, {cache: {life: 1440}, timeout: 8000});  
     }  
+    function saveResolved(card, tmdbCard) {  
+        tmdbCard.method = card.method;  
+        Lampa.Utils.addSource(tmdbCard, 'tmdb');  
+        kpTmdbCache[card.kinopoisk_id] = tmdbCard;  
+        Lampa.Storage.set('kp_tmdb_map', kpTmdbCache);  
+        return tmdbCard;  
+    }  
     function resolveCard(card, cb) {  
+        var cached = kpTmdbCache[card.kinopoisk_id];  
+        if (cached) { cb(cached); return; }  
         tmdbSearch(card.method, card.kp_query_original, function (results) {  
             var best = pickBest(results, card.kp_year);  
-            if (best) { best.method = card.method; Lampa.Utils.addSource(best, 'tmdb'); cb(best); return; }  
+            if (best) { cb(saveResolved(card, best)); return; }  
             tmdbSearch(card.method, card.kp_query_fallback, function (results2) {  
                 var best2 = pickBest(results2, card.kp_year);  
-                if (best2) { best2.method = card.method; Lampa.Utils.addSource(best2, 'tmdb'); cb(best2); return; }  
+                if (best2) { cb(saveResolved(card, best2)); return; }  
                 cb(null);  
             });  
         });  
