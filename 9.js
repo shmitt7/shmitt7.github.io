@@ -104,7 +104,6 @@
         var BATCH_DELAY = 30;  
         var WAIT_TICK = 250;  
         var WAIT_TIMEOUT = 10000;  
-        var CACHE_LIMIT = 200;  
         var CACHE_LIFE = 1440;  
         document.head.insertAdjacentHTML('beforeend', '<style>' +  
             '.card[data-list-card]{height:auto!important}' +  
@@ -151,7 +150,7 @@
         var intersectionObserver = null;  
         var mutationObserver = null;  
         var destroyed = false;  
-        var statusCache = {};  
+        var statusCache = Lampa.Storage.cache('card_status', 200, {});  
         var network = new Lampa.Reguest();  
         var allGenres = {  
             28:'Боевик',12:'Приключения',35:'Комедия',80:'Криминал',  
@@ -161,20 +160,6 @@
             37:'Вестерн',10759:'Экшен',10762:'Детский',  
             10765:'НФ и Фэнтези',10768:'Война и Политика'  
         };  
-        function fillClampedTitle(el, text){  
-            el.textContent = text;  
-            var lineHeight = parseFloat(getComputedStyle(el).lineHeight) || el.scrollHeight;  
-            var maxHeight = lineHeight * 2 + 2;  
-            if(el.scrollHeight <= maxHeight) return;  
-            var lo = 1, hi = text.length, best = 1;  
-            while(lo <= hi){  
-                var mid = (lo + hi) >> 1;  
-                el.textContent = text.slice(0, mid).replace(/\s+$/, '') + '...';  
-                if(el.scrollHeight <= maxHeight){ best = mid; lo = mid + 1; }  
-                else hi = mid - 1;  
-            }  
-            el.textContent = text.slice(0, best).replace(/\s+$/, '') + '...';  
-        }  
         function relocateExisting(card){  
             var statusRow = card.querySelector('.card__status-row');  
             var badge = card.querySelector('.card__badge');  
@@ -237,7 +222,7 @@
             overlay.appendChild(badge);  
             view.appendChild(overlay);  
             var title = getTitle(card);  
-            if(title) fillClampedTitle(overlayTitle, title);  
+            if(title) overlayTitle.textContent = title;  
             else overlayTitle.style.display = 'none';  
             relocateExisting(card);  
         }  
@@ -287,45 +272,26 @@
             if(days <= 30) return 'Премьера ' + days + 'дн.';  
             return parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
         }  
-        function formatPremiereLabel(dateStr){  
-            if(!dateStr) return 'Премьера';  
-            var parts = dateStr.split('-');  
-            if(parts.length === 1 && parts[0].length === 4) return 'Премьера ' + parts[0];  
-            if(parts.length === 2) return 'Премьера ' + parts[1] + '.' + parts[0].slice(2);  
-            var days = daysUntil(dateStr);  
-            if(days > 0 && days <= 30) return 'Премьера ' + days + 'дн.';  
-            return 'Премьера ' + parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
-        }  
         function formatYearLabel(dateStr){  
-            if(!dateStr) return null;  
-            return dateStr.split('-')[0];  
+            if(!dateStr) return '';  
+            var parts = dateStr.split('-');  
+            return parts[0] || '';  
+        }  
+        function formatPremiereLabel(dateStr){  
+            var label = formatDateLabel(dateStr);  
+            return label ? 'Премьера ' + label : 'В производстве';  
         }  
         function buildEpisodeText(info){  
             var last = info.last_episode_to_air;  
             var next = info.next_episode_to_air;  
-            var seasons = info.seasons || [];  
-            if(!last) return null;  
-            var currentSeason = last.season_number;  
-            var airedTotal = 0;  
-            for(var i = 0; i < seasons.length; i++){  
-                var season = seasons[i];  
-                if(season.season_number > 0 && season.season_number < currentSeason){  
-                    airedTotal += season.episode_count;  
-                }  
+            var ep = next || last;  
+            if(!ep) return '';  
+            var text = 'S' + ep.season_number + 'E' + ep.episode_number;  
+            if(next && next.air_date){  
+                var days = daysUntil(next.air_date);  
+                if(days >= 0 && days <= 30) text += ' через ' + days + 'дн.';  
             }  
-            airedTotal += last.episode_number;  
-            var seasonPart = 'S' + currentSeason;  
-            var episodePart = 'E' + airedTotal;  
-            if(next){  
-                var totalEpisodes = info.number_of_episodes;  
-                if(next.season_number > currentSeason){  
-                    seasonPart += '/S' + next.season_number;  
-                    if(totalEpisodes && totalEpisodes > airedTotal) episodePart += '/E' + totalEpisodes;  
-                } else if(next.season_number === currentSeason && totalEpisodes && totalEpisodes > airedTotal){  
-                    episodePart += '/E' + totalEpisodes;  
-                }  
-            }  
-            return seasonPart + ':' + episodePart;  
+            return text;  
         }  
         function getTVLabelInfo(info){  
             var last = info.last_episode_to_air;  
@@ -407,7 +373,6 @@
             cardElem._tvsDone = true;  
             var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
             var cacheKey = (isTV ? 'tv' : 'movie') + '_' + info.id;  
-            if(Object.keys(statusCache).length > CACHE_LIMIT) statusCache = {};  
             statusCache[cacheKey] = labelInfo || null;  
             if(!labelInfo || !labelInfo.text) return;  
             renderStatusLabel(cardElem, labelInfo);  
