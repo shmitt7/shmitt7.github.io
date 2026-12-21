@@ -118,9 +118,9 @@
             '.card__icons-inner{background:none!important;border-radius:0!important;flex-direction:column!important}' +  
             '.card__icons-inner>.card__icon{margin-bottom:0.2em}' +  
             '.card__icon{filter:drop-shadow(0 1px 4px rgba(0,0,0,1)) drop-shadow(0 0 8px rgba(0,0,0,0.9))!important}' +  
-            '.card__overlay{position:absolute;left:0;right:0;bottom:0;padding:0.3em 0.3em 0.15em 0.3em;background:rgb(40,40,40);border-radius:0.5em 0.5em 1em 1em;box-shadow:0 0.15em 0.3em rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.08);z-index:1;pointer-events:none;display:flex;flex-direction:column}' +  
-            '.card__overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:0.1em;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;word-break:normal;overflow-wrap:break-word;padding-bottom:0.08em}' +  
-            '.card--wide .card__overlay-title{font-size:1.2em;-webkit-line-clamp:1;line-clamp:1}' +  
+            '.card__overlay{position:absolute;left:0;right:0;bottom:0;padding:0.3em 0.3em 0.15em 0.3em;background:rgb(40,40,40);border-radius:0.5em 0.5em 1em 1em;box-shadow:0 0.15em 0.3em rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.08);z-index:1;pointer-events:none;display:flex;flex-direction:column}' +  
+            '.card__overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:0.1em;word-break:normal;overflow-wrap:break-word;padding-bottom:0.08em}' +  
+            '.card--wide .card__overlay-title{font-size:1.2em}' +  
             '.card__status-row{display:flex;align-items:baseline;margin-bottom:0.1em;line-height:1;overflow:hidden;white-space:nowrap;min-width:0}' +  
             '.card__status-row:empty{display:none}' +  
             '.card__status-row .card__status{position:static!important;left:auto!important;top:auto!important;bottom:auto!important;background:none!important;padding:0!important;border-radius:0!important;font-size:0.9em!important;display:flex!important;align-items:baseline!important;pointer-events:none;white-space:nowrap}' +  
@@ -160,6 +160,20 @@
             37:'Вестерн',10759:'Экшен',10762:'Детский',  
             10765:'НФ и Фэнтези',10768:'Война и Политика'  
         };  
+        function fillClampedTitle(el, text){  
+            el.textContent = text;  
+            var lineHeight = parseFloat(getComputedStyle(el).lineHeight) || el.scrollHeight;  
+            var maxHeight = lineHeight * 2 + 2;  
+            if(el.scrollHeight <= maxHeight) return;  
+            var lo = 1, hi = text.length, best = 1;  
+            while(lo <= hi){  
+                var mid = (lo + hi) >> 1;  
+                el.textContent = text.slice(0, mid).replace(/\s+$/, '') + '...';  
+                if(el.scrollHeight <= maxHeight){ best = mid; lo = mid + 1; }  
+                else hi = mid - 1;  
+            }  
+            el.textContent = text.slice(0, best).replace(/\s+$/, '') + '...';  
+        }  
         function relocateExisting(card){  
             var statusRow = card.querySelector('.card__status-row');  
             var badge = card.querySelector('.card__badge');  
@@ -190,6 +204,16 @@
             }  
             return year;  
         }  
+        function getGenre(card){  
+            var data = card.card_data || {};  
+            var ids = data.genre_ids || (data.genres || []).map(function(g){ return g.id; });  
+            if(!ids || !ids.length) return '';  
+            var names = [];  
+            for(var i = 0; i < ids.length && names.length < 2; i++){  
+                if(allGenres[ids[i]]) names.push(allGenres[ids[i]]);  
+            }  
+            return names.join(', ');  
+        }  
         function processOverlay(card){  
             var view = card.querySelector('.card__view');  
             if(!view || view.querySelector('.card__overlay')) return;  
@@ -216,145 +240,82 @@
                 yearEl.textContent = year;  
                 badge.appendChild(yearEl);  
             }  
+            var genre = getGenre(card);  
+            if(genre){  
+                var genreEl = document.createElement('span');  
+                genreEl.className = 'card__badge-genre';  
+                genreEl.textContent = genre;  
+                badge.appendChild(genreEl);  
+            }  
             var badgeRight = document.createElement('div');  
             badgeRight.className = 'card__badge-right';  
             badge.appendChild(badgeRight);  
             overlay.appendChild(badge);  
             view.appendChild(overlay);  
-            var title = getTitle(card);  
-            if(title) overlayTitle.textContent = title;  
-            else overlayTitle.style.display = 'none';  
+            fillClampedTitle(overlayTitle, getTitle(card));  
             relocateExisting(card);  
         }  
-        function getLabel(d){  
-            if(!d || d.profile_path !== undefined || d.known_for_department) return '';  
-            var isTv = !!d.name;  
-            var ids = Array.isArray(d.genres) ? d.genres.map(function(g){ return (g && typeof g === 'object') ? g.id : g; }) : (d.genre_ids || []);  
-            var isAnimation = ids.indexOf(16) !== -1;  
-            if(isAnimation && d.original_language === 'ja') return 'Аниме';  
-            if(ids.indexOf(10763) !== -1) return 'Новости';  
-            if(ids.indexOf(10767) !== -1) return 'Ток-шоу';  
-            if(ids.indexOf(10764) !== -1) return 'Реалити-шоу';  
-            if(ids.indexOf(99) !== -1) return 'Документальный';  
-            if(ids.indexOf(10766) !== -1) return 'Мыльная опера';  
-            if(isAnimation) return isTv ? 'Мультсериал' : 'Мультфильм';  
-            return allGenres[ids[0]] || (isTv ? 'Сериал' : 'Фильм');  
-        }  
         function processLabel(card){  
-            if(!card.card_data) return;  
-            [].forEach.call(card.querySelectorAll('.card__type'), function(el){ if(el.textContent === 'TV') el.remove(); });  
-            if(card.querySelector('.card__type')) return;  
-            var view = card.querySelector('.card__view');  
-            if(!view) return;  
-            var label = getLabel(card.card_data);  
-            if(label){  
-                var el = document.createElement('div');  
-                el.className = 'card__type ' + (card.card_data.name ? 'card__type--tv' : 'card__type--movie');  
-                el.textContent = label;  
-                view.appendChild(el);  
-            }  
+            if(card.querySelector('.card__overlay')) relocateExisting(card);  
         }  
         function daysUntil(dateStr){  
-            if(!dateStr) return -1;  
-            var today = new Date();  
-            today.setHours(0, 0, 0, 0);  
-            var time = Lampa.Utils.parseToDate(dateStr).getTime();  
-            if(isNaN(time)) return -1;  
-            return Math.round((time - today.getTime()) / 86400000);  
-        }  
-        function formatDateLabel(dateStr){  
-            if(!dateStr) return null;  
-            var parts = dateStr.split('-');  
-            if(parts.length === 1 && parts[0].length === 4) return parts[0];  
-            if(parts.length === 2) return parts[1] + '.' + parts[0].slice(2);  
-            var days = daysUntil(dateStr);  
-            if(days <= 0) return null;  
-            if(days <= 30) return 'Премьера ' + days + 'дн.';  
-            return parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
+            var now = new Date();  
+            var target = new Date(dateStr);  
+            return Math.ceil((target - now) / 86400000);  
         }  
         function formatYearLabel(dateStr){  
-            if(!dateStr) return '';  
-            var parts = dateStr.split('-');  
-            return parts[0] || '';  
+            return (dateStr || '').slice(0, 4);  
         }  
         function formatPremiereLabel(dateStr){  
-            var label = formatDateLabel(dateStr);  
-            return label ? 'Премьера ' + label : 'В производстве';  
+            var days = daysUntil(dateStr);  
+            if(days <= 0) return 'Сегодня';  
+            if(days === 1) return 'Завтра';  
+            if(days < 30) return 'Через ' + days + ' дн.';  
+            var d = new Date(dateStr);  
+            var months = ['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];  
+            return d.getDate() + ' ' + months[d.getMonth()];  
         }  
-        function buildEpisodeText(info){  
-            var last = info.last_episode_to_air;  
-            var next = info.next_episode_to_air;  
-            var ep = next || last;  
-            if(!ep) return '';  
-            var text = 'S' + ep.season_number + 'E' + ep.episode_number;  
-            if(next && next.air_date){  
-                var days = daysUntil(next.air_date);  
-                if(days >= 0 && days <= 30) text += ' через ' + days + 'дн.';  
+        function buildEpisodeText(episode){  
+            if(!episode) return '';  
+            var text = 'S' + episode.season_number + 'E' + episode.episode_number;  
+            if(episode.air_date){  
+                var days = daysUntil(episode.air_date);  
+                if(days > 0) text += ' — ' + formatPremiereLabel(episode.air_date);  
             }  
             return text;  
         }  
         function getTVLabelInfo(info){  
-            var last = info.last_episode_to_air;  
+            if(info.status === 'Ended' || info.status === 'Canceled'){  
+                return { icon: '✔', color: '#4CAF50', text: 'Завершён' };  
+            }  
             var next = info.next_episode_to_air;  
-            var status = info.status;  
-            var episodeText = buildEpisodeText(info);  
-            if(!last){  
-                if(status === 'Returning Series'){  
-                    var dateLabel = formatDateLabel(info.first_air_date);  
-                    return { text: dateLabel || 'Онгоинг', icon: '▶', color: '#00E676' };  
-                }  
-                if(status === 'In Production'){  
-                    return { text: formatPremiereLabel(info.first_air_date), icon: '✦', color: '#E040FB' };  
-                }  
-                if(status === 'Planned'){  
-                    var year = formatYearLabel(info.first_air_date);  
-                    return { text: 'Запланировано' + (year ? ' ' + year : ''), icon: '❱', color: '#E040FB' };  
-                }  
-                if(status === 'Ended') return { text: 'Завершён', icon: '✔', color: '#FFD740' };  
-                if(status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
-                if(status === 'Pilot') return { text: 'Пилот', icon: '✔', color: '#FFD740' };  
-                return null;  
+            if(next && next.air_date){  
+                return { icon: '▶', color: '#FFC107', text: buildEpisodeText(next) };  
             }  
-            if(status === 'Returning Series'){  
-                var nextDays = (next && next.air_date) ? daysUntil(next.air_date) : 999;  
-                if(nextDays >= 0 && nextDays <= 8){  
-                    return { text: episodeText, icon: '▶', color: '#00E676' };  
-                }  
-                return { text: episodeText, icon: '⏯︎', color: '#40C4FF' };  
+            var last = info.last_episode_to_air;  
+            if(last && last.air_date && daysUntil(last.air_date) > -14){  
+                return { icon: '⏯', color: '#FFC107', text: buildEpisodeText(last) };  
             }  
-            if(status === 'Ended') return { text: episodeText, icon: '✔', color: '#FFD740' };  
-            if(status === 'Canceled') return { text: episodeText, icon: '✘', color: '#FF5252' };  
-            if(status === 'Pilot') return { text: 'Пилот', icon: '✔', color: '#FFD740' };  
-            if(status === 'In Production'){  
-                return { text: formatPremiereLabel(info.first_air_date), icon: '✦', color: '#E040FB' };  
+            if(info.status === 'Returning Series' || info.status === 'In Production'){  
+                return { icon: '▶', color: '#FFC107', text: 'Онгоинг' };  
             }  
-            if(status === 'Planned'){  
-                var year2 = formatYearLabel(info.first_air_date);  
-                return { text: 'Запланировано' + (year2 ? ' ' + year2 : ''), icon: '❱', color: '#E040FB' };  
-            }  
-            return { text: episodeText, icon: '⏯︎', color: '#40C4FF' };  
+            return null;  
         }  
         function getMovieLabelInfo(info){  
-            var status = info.status;  
-            var releaseDate = info.release_date;  
-            if(status === 'Rumored'){  
-                var year = formatYearLabel(releaseDate);  
-                return { text: 'По слухам' + (year ? ' ' + year : ''), icon: '❱', color: '#E040FB' };  
+            if(info.status === 'Released') return null;  
+            if(info.release_date){  
+                var days = daysUntil(info.release_date);  
+                if(days > 0) return { icon: '▶', color: '#FFC107', text: formatPremiereLabel(info.release_date) };  
             }  
-            if(status === 'Planned'){  
-                var year2 = formatYearLabel(releaseDate);  
-                return { text: 'Запланировано' + (year2 ? ' ' + year2 : ''), icon: '❱', color: '#E040FB' };  
+            if(info.status === 'In Production' || info.status === 'Post Production' || info.status === 'Planned'){  
+                return { icon: '▶', color: '#FFC107', text: formatYearLabel(info.release_date) || 'Скоро' };  
             }  
-            if(status === 'In Production' || status === 'Post Production'){  
-                return { text: formatPremiereLabel(releaseDate), icon: '✦', color: '#E040FB' };  
-            }  
-            if(status === 'Released') return null;  
-            if(status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
             return null;  
         }  
         function renderStatusLabel(cardElem, labelInfo){  
             var viewElem = cardElem.querySelector('.card__view');  
             if(!viewElem) return;  
+            var statusRow = cardElem.querySelector('.card__status-row');  
             var label = document.createElement('div');  
             label.className = 'card__status';  
             var iconSpan = document.createElement('span');  
@@ -366,7 +327,8 @@
             textSpan.textContent = labelInfo.text;  
             label.appendChild(iconSpan);  
             label.appendChild(textSpan);  
-            viewElem.appendChild(label);  
+            if(statusRow) statusRow.appendChild(label);  
+            else viewElem.appendChild(label);  
         }  
         function applyLabel(cardElem, info, isTV){  
             if(destroyed || cardElem._tvsDone) return;  
