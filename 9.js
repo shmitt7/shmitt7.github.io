@@ -8,8 +8,7 @@
             'body.black--style{--fm-bg:#000}',  
             'body.glass--style{--fm-bg:rgba(0,0,0,.3);--fm-blur:blur(.8em)}',  
             'body.glass--style-opacity--medium{--fm-bg:rgba(20,20,20,.6);--fm-blur:blur(.5em)}',  
-            'body.glass--style-opacity--blacked{--fm-bg:rgba(20,20,20,.9);--fm-blur:blur(.3em)}',    
-            '.settings-param[data-name="menu_always"],.settings-param[data-name="light_version"]{display:none!important}',  
+            'body.glass--style-opacity--blacked{--fm-bg:rgba(20,20,20,.9);--fm-blur:blur(.3em)}',  
             '.wrap__left{position:fixed!important;margin-left:0!important;padding-top:0!important;height:auto!important;top:var(--fm-top)!important;left:1em!important;width:auto!important;min-width:15em!important;max-width:32em!important;max-height:calc(100vh - var(--fm-top) - .5em)!important;border-radius:1em!important;background:var(--fm-bg)!important;border:2px solid rgba(255,255,255,.25)!important;transform:translate3d(calc(-100% - 2em),0,0)!important;overflow:hidden!important;contain:layout style!important;will-change:transform!important;-webkit-backdrop-filter:var(--fm-blur)!important;backdrop-filter:var(--fm-blur)!important}',  
             '.wrap__left>.scroll{height:auto!important;max-height:calc(100vh - var(--fm-top) - .5em)!important;overflow:hidden!important}',  
             '.wrap__left .scroll--mask{-webkit-mask-image:none!important;mask-image:none!important}',  
@@ -41,6 +40,11 @@
             document.head.insertAdjacentHTML('beforeend', '<style id="floating-menus-plugin">' + css + '</style>');  
             lockSetting('menu_always');  
             lockSetting('light_version');  
+            Lampa.Settings.listener.follow('open', function(e){  
+                var body = e.body || (e.link && e.link.render ? e.link.render() : null);  
+                if(!body) return;  
+                body.find('[data-name="menu_always"],[data-name="light_version"]').remove();  
+            });  
             Lampa.Listener.follow('resize_end', update);  
             Lampa.Storage.listener.follow('change', function(e){  
                 if(e.name === 'interface_size') update();  
