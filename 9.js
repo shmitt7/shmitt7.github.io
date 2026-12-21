@@ -31,7 +31,7 @@
         '.card[data-list-card] .card__promo{display:none!important}',  
         '.card[data-list-card] .card-watched{display:none!important}',  
         '.card[data-list-card] .card__marker{display:none!important}',  
-        '.card__view{background:#1a1a1a;border-radius:1em;overflow:hidden}',  
+        '.card__view{background:#1a1a1a;border-radius:1em}',  
         '.card__icons{top:0.5em!important;left:auto!important;right:0.5em!important;justify-content:flex-end!important}',  
         '.card__icons-inner{background:none!important;border-radius:0!important;flex-direction:column!important}',  
         '.card__icons-inner>.card__icon{margin-bottom:0.2em}',  
@@ -305,8 +305,9 @@
         var next = info.next_episode_to_air;  
         var status = info.status;  
         var episodeText = buildEpisodeText(info);  
-        if (!episodeText) {  
-            if (status === 'Returning Series') {  
+        var notAiredYet = info.first_air_date && daysUntil(info.first_air_date) > 0;  
+        if (!episodeText || notAiredYet) {  
+            if (status === 'Returning Series' || (notAiredYet && status === 'In Production')) {  
                 var dateLabel = formatDateLabel(info.first_air_date);  
                 return { text: dateLabel || 'Онгоинг', icon: '▶', color: '#00E676' };  
             }  
