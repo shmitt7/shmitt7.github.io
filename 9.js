@@ -308,8 +308,11 @@
         var notAiredYet = info.first_air_date && daysUntil(info.first_air_date) > 0;  
         if (!episodeText || notAiredYet) {  
             if (status === 'Returning Series' || (notAiredYet && status === 'In Production')) {  
-                var dateLabel = formatDateLabel(info.first_air_date);  
-                return { text: dateLabel || 'Онгоинг', icon: '▶', color: '#00E676' };  
+    if (notAiredYet && info.first_air_date) {  
+        return { text: formatPremiereLabel(info.first_air_date), icon: '✦', color: '#E040FB' };  
+    }  
+    var dateLabel = formatDateLabel(info.first_air_date);  
+    return { text: dateLabel || 'Онгоинг', icon: '▶', color: '#00E676' };  
             }  
             if (status === 'In Production') {  
                 if (!info.first_air_date) return { text: 'В производстве', icon: '❱', color: '#E040FB' };  
