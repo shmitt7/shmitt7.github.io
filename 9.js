@@ -1,6 +1,6 @@
 (function () {  
-    if (window.plugin_floating_cards_ready) return;  
-    window.plugin_floating_cards_ready = true;  
+    if (window.interfaceLampa) return;  
+    window.interfaceLampa = true;  
     var menuCss = [  
         ':root{--fm-top:0px;--fm-bg:#262829;--fm-blur:none}',  
         'body.black--style{--fm-bg:#000}',  
