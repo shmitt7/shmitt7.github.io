@@ -187,20 +187,21 @@
         if (destroyed || !el.isConnected) return;  
         attempt = attempt || 0;  
         el.textContent = title;  
-        // если элемент ещё не отрисован (нет высоты) — повторить на следующем кадре  
+        // если элемент ещё не отрисован — повторить на следующем кадре  
         if (!el.clientHeight && attempt < 5) {  
             requestAnimationFrame(function () { clampTitle(el, title, attempt + 1); });  
             return;  
         }  
         if (el.scrollHeight <= el.clientHeight + 2) return;  
+        // режем по одному символу с конца, пока не влезет в две строки  
         var t = title;  
         var guard = title.length;  
         while (t.length && guard-- > 0) {  
             t = t.slice(0, -1);  
-            el.textContent = t + '…';  
+            el.textContent = t;  
             if (el.scrollHeight <= el.clientHeight + 2) return;  
         }  
-        el.textContent = '…';  
+        el.textContent = '';  
     }  
     function processOverlay(card) {  
         if (destroyed) return;  
