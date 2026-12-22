@@ -39,8 +39,8 @@
         '.card__icons-inner>.card__icon{margin-bottom:0.2em}',  
         '.card__icon{filter:drop-shadow(0 1px 4px rgba(0,0,0,1)) drop-shadow(0 0 8px rgba(0,0,0,0.9))!important}',  
         '.card__overlay{position:absolute;left:0;right:0;bottom:0;padding:0.3em 0.3em 0.15em 0.3em;background:rgb(40,40,40);border-radius:0.5em 0.5em 1em 1em;box-shadow:0 0.1em 0.2em rgba(0,0,0,0.4);z-index:1;pointer-events:none;display:flex;flex-direction:column}',  
-        '.card__overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:0.1em;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;word-break:normal;overflow-wrap: anywhere;padding-bottom:0.08em}',  
-        '.card--wide .card__overlay-title{font-size:1.2em;-webkit-line-clamp:2;line-clamp:2}',  
+        '.card__overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:0.1em;max-height:2.4em;word-break:normal;overflow-wrap:break-word;padding-bottom:0.08em}',  
+        '.card--wide .card__overlay-title{font-size:1.2em}',  
         '.card__status-row{display:flex;align-items:baseline;margin-bottom:0.1em;line-height:1;overflow:hidden;white-space:nowrap;min-width:0}',  
         '.card__status-row:empty{display:none}',  
         '.card__status-row .card__status{position:static!important;left:auto!important;top:auto!important;bottom:auto!important;background:none!important;padding:0!important;border-radius:0!important;font-size:0.9em!important;display:flex!important;align-items:baseline!important;pointer-events:none;white-space:nowrap}',  
@@ -183,6 +183,25 @@
         }  
         return year;  
     }  
+    function clampTitle(el, title, attempt) {  
+        if (destroyed || !el.isConnected) return;  
+        attempt = attempt || 0;  
+        el.textContent = title;  
+        // если элемент ещё не отрисован (нет высоты) — повторить на следующем кадре  
+        if (!el.clientHeight && attempt < 5) {  
+            requestAnimationFrame(function () { clampTitle(el, title, attempt + 1); });  
+            return;  
+        }  
+        if (el.scrollHeight <= el.clientHeight + 2) return;  
+        var t = title;  
+        var guard = title.length;  
+        while (t.length && guard-- > 0) {  
+            t = t.slice(0, -1);  
+            el.textContent = t + '…';  
+            if (el.scrollHeight <= el.clientHeight + 2) return;  
+        }  
+        el.textContent = '…';  
+    }  
     function processOverlay(card) {  
         if (destroyed) return;  
         var view = card.querySelector('.card__view');  
@@ -212,7 +231,7 @@
         overlay.appendChild(frag);  
         view.appendChild(overlay);  
         var title = getTitle(card);  
-        if (title) overlayTitle.textContent = title;  
+        if (title) clampTitle(overlayTitle, title);  
         else overlayTitle.style.display = 'none';  
         relocateExisting(card);  
     }  
