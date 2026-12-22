@@ -1,8 +1,6 @@
 (function () {  
-    if (window.plugin_floating_cards_ready) return;  
-    window.plugin_floating_cards_ready = true;  
-  
-    // Стили ТОЛЬКО для плавающего меню — вставляются после проверки screen('tv')  
+    if (window.interfaceLampa) return;  
+    window.interfaceLampa = true;  
     var menuCss = [  
         ':root{--fm-top:0px;--fm-bg:#262829;--fm-blur:none}',  
         'body.black--style{--fm-bg:#000}',  
@@ -27,8 +25,6 @@
         '.modal__content{border:2px solid rgba(255,255,255,.25)!important;border-radius:1em!important}',  
         'body.black--style .modal__content{background:#000!important}'  
     ].join('');  
-  
-    // Стили карточек — работают на всех устройствах  
     var css = [  
         '.card[data-list-card]{height:auto!important}',  
         '.card[data-list-card] .card__view{margin-bottom:0!important}',  
@@ -67,48 +63,11 @@
         '.card__status .tvs-icon{font-size:1.2em;margin-right:0.3em;transform:translateY(0.05em)}',  
         '.card__status .tvs-text{font-size:1em;font-weight:600;color:#ffffff;letter-spacing:0.03em;line-height:1}'  
     ].join('');  
-  
-    function initFloatingMenu() {  
-        if (!Lampa.Platform.screen('tv')) return;  
-        document.head.insertAdjacentHTML('beforeend', '<style id="floating-menu-plugin">' + menuCss + '</style>');  
-        var headElement;  
-        function update() {  
-            if (!headElement) headElement = document.querySelector('.head');  
-            var headHeight = headElement ? headElement.getBoundingClientRect().height : 0;  
-            document.documentElement.style.setProperty('--fm-top', headHeight + 'px');  
-        }  
-        function lockSetting(name) {  
-            if (Lampa.Storage.get(name)) Lampa.Storage.set(name, false);  
-        }  
-        lockSetting('menu_always');  
-        lockSetting('light_version');  
-        Lampa.Settings.listener.follow('open', function (e) {  
-            var body = e.body || (e.link && e.link.render ? e.link.render() : null);  
-            if (!body) return;  
-            body.find('[data-name="menu_always"],[data-name="light_version"]').remove();  
-        });  
-        Lampa.Listener.follow('resize_end', update);  
-        Lampa.Storage.listener.follow('change', function (e) {  
-            if (e.name === 'interface_size') update();  
-            if ((e.name === 'menu_always' || e.name === 'light_version') && e.value) Lampa.Storage.set(e.name, false);  
-        });  
-        update();  
-    }  
-  
     var BATCH_DELAY = 30;  
     var WAIT_TICK = 250;  
     var WAIT_TIMEOUT = 10000;  
     var CACHE_LIMIT = 200;  
     var CACHE_LIFE = 1440;  
-    var pendingCards = [];  
-    var pendingTimer = null;  
-    var waitingCards = [];  
-    var waitingTimer = null;  
-    var intersectionObserver = null;  
-    var mutationObserver = null;  
-    var destroyed = false;  
-    var statusCache = {};  
-    var network = new Lampa.Reguest();  
     var allGenres = {  
         28: 'Боевик', 12: 'Приключения', 35: 'Комедия', 80: 'Криминал',  
         18: 'Драма', 10751: 'Семейный', 14: 'Фэнтези', 36: 'История',  
@@ -117,22 +76,83 @@
         37: 'Вестерн', 10759: 'Экшен', 10762: 'Детский',  
         10765: 'НФ и Фэнтези', 10768: 'Война и Политика'  
     };  
-  
-    function fillClampedTitle(el, text) {  
-        el.textContent = text;  
-        var lineHeight = parseFloat(getComputedStyle(el).lineHeight) || el.scrollHeight;  
-        var maxHeight = lineHeight * 2 + 2;  
-        if (el.scrollHeight <= maxHeight) return;  
-        var lo = 1, hi = text.length, best = 1;  
-        while (lo <= hi) {  
-            var mid = (lo + hi) >> 1;  
-            el.textContent = text.slice(0, mid).replace(/\s+$/, '') + '...';  
-            if (el.scrollHeight <= maxHeight) { best = mid; lo = mid + 1; }  
-            else hi = mid - 1;  
-        }  
-        el.textContent = text.slice(0, best).replace(/\s+$/, '') + '...';  
+    function LRUCache(limit) {  
+        this.limit = limit;  
+        this.map = new Map();  
     }  
-  
+    LRUCache.prototype.has = function (key) {  
+        return this.map.has(key);  
+    };  
+    LRUCache.prototype.get = function (key) {  
+        if (!this.map.has(key)) return undefined;  
+        var val = this.map.get(key);  
+        this.map.delete(key);  
+        this.map.set(key, val);  
+        return val;  
+    };  
+    LRUCache.prototype.set = function (key, val) {  
+        if (this.map.has(key)) this.map.delete(key);  
+        this.map.set(key, val);  
+        if (this.map.size > this.limit) {  
+            this.map.delete(this.map.keys().next().value);  
+        }  
+    };  
+    var statusCache = new LRUCache(CACHE_LIMIT);  
+    var inFlight = {};  
+    var pendingCards = [];  
+    var pendingTimer = null;  
+    var waitingCards = [];  
+    var waitingTimer = null;  
+    var intersectionObserver = null;  
+    var mutationObserver = null;  
+    var destroyed = false;  
+    var started = false;  
+    var listenerRefs = [];  
+    function regListener(emitter, name, handler) {  
+        if (!emitter || typeof emitter.follow !== 'function') return;  
+        emitter.follow(name, handler);  
+        listenerRefs.push({ emitter: emitter, name: name, handler: handler });  
+    }  
+    function clearListeners() {  
+        for (var i = 0; i < listenerRefs.length; i++) {  
+            var ref = listenerRefs[i];  
+            try {  
+                if (ref.emitter && typeof ref.emitter.remove === 'function') {  
+                    ref.emitter.remove(ref.name, ref.handler);  
+                }  
+            } catch (e) {}  
+        }  
+        listenerRefs = [];  
+    }  
+    function initFloatingMenu() {  
+        if (!Lampa.Platform.screen('tv')) return;  
+        if (!document.getElementById('floating-menu-plugin')) {  
+            document.head.insertAdjacentHTML('beforeend', '<style id="floating-menu-plugin">' + menuCss + '</style>');  
+        }  
+        var headElement;  
+        function update() {  
+            if (!headElement || !headElement.isConnected) headElement = document.querySelector('.head');  
+            var headHeight = headElement ? headElement.getBoundingClientRect().height : 0;  
+            document.documentElement.style.setProperty('--fm-top', headHeight + 'px');  
+        }  
+        function lockSetting(name) {  
+            if (Lampa.Storage.get(name)) Lampa.Storage.set(name, false);  
+        }  
+        lockSetting('menu_always');  
+        lockSetting('light_version');  
+        regListener(Lampa.Settings.listener, 'open', function (e) {  
+            if (!e.body) return;  
+            e.body.find('[data-name="menu_always"],[data-name="light_version"]').remove();  
+        });  
+        regListener(Lampa.Listener, 'resize_end', function () { update(); });  
+        regListener(Lampa.Storage.listener, 'change', function (e) {  
+            if (e.name === 'interface_size') update();  
+            if ((e.name === 'menu_always' || e.name === 'light_version') && e.value) {  
+                Lampa.Storage.set(e.name, false);  
+            }  
+        });  
+        update();  
+    }  
     function relocateExisting(card) {  
         var statusRow = card.querySelector('.card__status-row');  
         var badge = card.querySelector('.card__badge');  
@@ -149,13 +169,11 @@
         }  
         if (vote && vote.parentNode !== badgeRight) badgeRight.appendChild(vote);  
     }  
-  
     function getTitle(card) {  
         var data = card.card_data || {};  
         var titleEl = card.querySelector('.card__title');  
         return data.title || data.name || (titleEl ? titleEl.textContent : '') || '';  
     }  
-  
     function getYear(card) {  
         var data = card.card_data || {};  
         var year = ((data.release_date || data.first_air_date || data.release_year || '') + '').slice(0, 4);  
@@ -165,24 +183,16 @@
         }  
         return year;  
     }  
-  
     function processOverlay(card) {  
+        if (destroyed) return;  
         var view = card.querySelector('.card__view');  
         if (!view || view.querySelector('.card__overlay')) return;  
-        var icons = card.querySelector('.card__icons');  
-        if (icons) {  
-            icons.style.cssText = 'top:0.5em;left:auto;right:0.5em;justify-content:flex-end;';  
-            var iconsInner = icons.querySelector('.card__icons-inner');  
-            if (iconsInner) iconsInner.style.cssText = 'background:none;border-radius:0;flex-direction:column;';  
-        }  
         var overlay = document.createElement('div');  
         overlay.className = 'card__overlay';  
         var overlayTitle = document.createElement('div');  
         overlayTitle.className = 'card__overlay-title';  
-        overlay.appendChild(overlayTitle);  
         var statusRow = document.createElement('div');  
         statusRow.className = 'card__status-row';  
-        overlay.appendChild(statusRow);  
         var badge = document.createElement('div');  
         badge.className = 'card__badge';  
         var year = getYear(card);  
@@ -195,18 +205,23 @@
         var badgeRight = document.createElement('div');  
         badgeRight.className = 'card__badge-right';  
         badge.appendChild(badgeRight);  
-        overlay.appendChild(badge);  
+        var frag = document.createDocumentFragment();  
+        frag.appendChild(overlayTitle);  
+        frag.appendChild(statusRow);  
+        frag.appendChild(badge);  
+        overlay.appendChild(frag);  
         view.appendChild(overlay);  
         var title = getTitle(card);  
-        if (title) fillClampedTitle(overlayTitle, title);  
+        if (title) overlayTitle.textContent = title;  
         else overlayTitle.style.display = 'none';  
         relocateExisting(card);  
     }  
-  
     function getLabel(d) {  
         if (!d || d.profile_path !== undefined || d.known_for_department) return '';  
         var isTv = !!d.name;  
-        var ids = Array.isArray(d.genres) ? d.genres.map(function (g) { return (g && typeof g === 'object') ? g.id : g; }) : (d.genre_ids || []);  
+        var ids = Array.isArray(d.genres)  
+            ? d.genres.map(function (g) { return (g && typeof g === 'object') ? g.id : g; })  
+            : (d.genre_ids || []);  
         var isAnimation = ids.indexOf(16) !== -1;  
         if (isAnimation && d.original_language === 'ja') return 'Аниме';  
         if (ids.indexOf(10763) !== -1) return 'Новости';  
@@ -217,22 +232,24 @@
         if (isAnimation) return isTv ? 'Мультсериал' : 'Мультфильм';  
         return allGenres[ids[0]] || (isTv ? 'Сериал' : 'Фильм');  
     }  
-  
     function processLabel(card) {  
-        if (!card.card_data) return;  
-        [].forEach.call(card.querySelectorAll('.card__type'), function (el) { if (el.textContent === 'TV') el.parentNode.removeChild(el); });  
+        if (destroyed || !card.card_data) return;  
+        [].forEach.call(card.querySelectorAll('.card__type'), function (el) {  
+            if (el.textContent === 'TV') el.parentNode.removeChild(el);  
+        });  
         if (card.querySelector('.card__type')) return;  
         var view = card.querySelector('.card__view');  
         if (!view) return;  
         var label = getLabel(card.card_data);  
-        if (label) {  
-            var el = document.createElement('div');  
-            el.className = 'card__type ' + (card.card_data.name ? 'card__type--tv' : 'card__type--movie');  
-            el.textContent = label;  
-            view.appendChild(el);  
-        }  
+        if (!label) return;  
+        var el = document.createElement('div');  
+        el.className = 'card__type ' + (card.card_data.name ? 'card__type--tv' : 'card__type--movie');  
+        el.textContent = label;  
+        var badge = card.querySelector('.card__badge');  
+        var badgeRight = card.querySelector('.card__badge-right');  
+        if (badge && badgeRight) badge.insertBefore(el, badgeRight);  
+        else view.appendChild(el);  
     }  
-  
     function daysUntil(dateStr) {  
         if (!dateStr) return -1;  
         var today = new Date();  
@@ -241,7 +258,6 @@
         if (isNaN(time)) return -1;  
         return Math.round((time - today.getTime()) / 86400000);  
     }  
-  
     function formatDateLabel(dateStr) {  
         if (!dateStr) return null;  
         var parts = dateStr.split('-');  
@@ -252,7 +268,6 @@
         if (days <= 30) return 'Премьера ' + days + 'дн.';  
         return parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
-  
     function formatPremiereLabel(dateStr) {  
         if (!dateStr) return 'Премьера';  
         var parts = dateStr.split('-');  
@@ -262,12 +277,10 @@
         if (days > 0 && days <= 30) return 'Премьера ' + days + 'дн.';  
         return 'Премьера ' + parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
-  
     function formatYearLabel(dateStr) {  
         if (!dateStr) return null;  
         return dateStr.split('-')[0];  
     }  
-  
     function nextEpisodeSuffix(next) {  
         if (!next || !next.air_date) return '';  
         var parts = next.air_date.split('-');  
@@ -278,7 +291,6 @@
         if (days <= 30) return ' | ' + days + 'дн.';  
         return ' | ' + parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
-  
     function buildEpisodeText(info) {  
         var last = info.last_episode_to_air;  
         var next = info.next_episode_to_air;  
@@ -291,23 +303,33 @@
                 var s = seasons[i];  
                 if (s.season_number > 0 && s.episode_count > 0 && s.air_date) {  
                     var t = Lampa.Utils.parseToDate(s.air_date).getTime();  
-                    if (!isNaN(t) && t <= today.getTime() && (!lastSeason || s.season_number > lastSeason.season_number)) lastSeason = s;  
+                    if (!isNaN(t) && t <= today.getTime() &&  
+                        (!lastSeason || s.season_number > lastSeason.season_number)) {  
+                        lastSeason = s;  
+                    }  
                 }  
             }  
             if (!lastSeason) {  
                 for (var j = 0; j < seasons.length; j++) {  
                     var s2 = seasons[j];  
-                    if (s2.season_number > 0 && s2.episode_count > 0 && (!lastSeason || s2.season_number > lastSeason.season_number)) lastSeason = s2;  
+                    if (s2.season_number > 0 && s2.episode_count > 0 &&  
+                        (!lastSeason || s2.season_number > lastSeason.season_number)) {  
+                        lastSeason = s2;  
+                    }  
                 }  
             }  
-            if (lastSeason) last = { season_number: lastSeason.season_number, episode_number: lastSeason.episode_count };  
+            if (lastSeason) {  
+                last = { season_number: lastSeason.season_number, episode_number: lastSeason.episode_count };  
+            }  
         }  
         if (!last) return null;  
         var currentSeason = last.season_number;  
         var airedTotal = 0;  
         for (var k = 0; k < seasons.length; k++) {  
             var season = seasons[k];  
-            if (season.season_number > 0 && season.season_number < currentSeason) airedTotal += season.episode_count;  
+            if (season.season_number > 0 && season.season_number < currentSeason) {  
+                airedTotal += season.episode_count;  
+            }  
         }  
         airedTotal += last.episode_number;  
         var seasonPart = 'S' + currentSeason;  
@@ -323,7 +345,6 @@
         }  
         return seasonPart + ':' + episodePart + nextEpisodeSuffix(next);  
     }  
-  
     function getTVLabelInfo(info) {  
         var next = info.next_episode_to_air;  
         var status = info.status;  
@@ -352,7 +373,9 @@
         }  
         if (status === 'Returning Series' || status === 'In Production') {  
             var nextDays = (next && next.air_date) ? daysUntil(next.air_date) : 999;  
-            if (nextDays >= 0 && nextDays <= 8) return { text: episodeText, icon: '▶', color: '#00E676' };  
+            if (nextDays >= 0 && nextDays <= 8) {  
+                return { text: episodeText, icon: '▶', color: '#00E676' };  
+            }  
             return { text: episodeText, icon: '⏯︎', color: '#40C4FF' };  
         }  
         if (status === 'Ended') return { text: episodeText, icon: '✔', color: '#FFD740' };  
@@ -364,7 +387,6 @@
         }  
         return { text: episodeText, icon: '⏯︎', color: '#40C4FF' };  
     }  
-  
     function getMovieLabelInfo(info) {  
         var status = info.status;  
         var releaseDate = info.release_date;  
@@ -384,8 +406,8 @@
         if (status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
         return null;  
     }  
-  
     function renderStatusLabel(cardElem, labelInfo) {  
+        if (destroyed) return;  
         var viewElem = cardElem.querySelector('.card__view');  
         if (!viewElem) return;  
         var label = document.createElement('div');  
@@ -399,57 +421,71 @@
         textSpan.textContent = labelInfo.text;  
         label.appendChild(iconSpan);  
         label.appendChild(textSpan);  
-        viewElem.appendChild(label);  
+        var statusRow = cardElem.querySelector('.card__status-row');  
+        if (statusRow) statusRow.appendChild(label);  
+        else viewElem.appendChild(label);  
     }  
-  
     function applyLabel(cardElem, info, isTV) {  
         if (destroyed || cardElem._tvsDone) return;  
+        if (!cardElem.card_data || cardElem.card_data.id !== info.id) return;  
         cardElem._tvsDone = true;  
         var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
         var cacheKey = (isTV ? 'tv' : 'movie') + '_' + info.id;  
-        if (Object.keys(statusCache).length > CACHE_LIMIT) statusCache = {};  
-        statusCache[cacheKey] = labelInfo || null;  
+        statusCache.set(cacheKey, labelInfo || null);  
         if (!labelInfo || !labelInfo.text) return;  
         renderStatusLabel(cardElem, labelInfo);  
     }  
-  
     function isPersonCard(data) {  
-        return !!(data.known_for_department !== undefined || (data.profile_path && !data.poster_path && !data.backdrop_path));  
+        return !!(data.known_for_department !== undefined ||  
+            (data.profile_path && !data.poster_path && !data.backdrop_path));  
     }  
-  
+    function flushInFlight(cacheKey, resp, isTV) {  
+        var queue = inFlight[cacheKey];  
+        delete inFlight[cacheKey];  
+        if (!queue) return;  
+        for (var i = 0; i < queue.length; i++) {  
+            var cardElem = queue[i];  
+            if (destroyed || !resp || !resp.id) continue;  
+            applyLabel(cardElem, resp, isTV);  
+        }  
+    }  
     function loadCardStatus(cardElem, data) {  
         if (destroyed || cardElem._tvsDone) return;  
         if (isPersonCard(data)) { cardElem._tvsDone = true; return; }  
         var isTV = !!(data.original_name || data.first_air_date);  
         var cacheKey = (isTV ? 'tv' : 'movie') + '_' + data.id;  
-        if (Object.prototype.hasOwnProperty.call(statusCache, cacheKey)) {  
+        if (statusCache.has(cacheKey)) {  
             cardElem._tvsDone = true;  
-            var cached = statusCache[cacheKey];  
+            var cached = statusCache.get(cacheKey);  
             if (cached && cached.text) renderStatusLabel(cardElem, cached);  
             return;  
         }  
-        if (isTV) {  
-            network.silent(  
-                Lampa.TMDB.api('tv/' + data.id + '?api_key=' + Lampa.TMDB.key()),  
-                function (resp) { if (resp && resp.id) applyLabel(cardElem, resp, true); },  
-                function () {}, false, { cache: { life: CACHE_LIFE } }  
-            );  
-        } else if (data.release_date || data.original_title) {  
-            network.silent(  
-                Lampa.TMDB.api('movie/' + data.id + '?api_key=' + Lampa.TMDB.key()),  
-                function (resp) { if (resp && resp.id) applyLabel(cardElem, resp, false); },  
-                function () {}, false, { cache: { life: CACHE_LIFE } }  
-            );  
+        var canRequest = isTV || data.release_date || data.original_title;  
+        if (!canRequest) { cardElem._tvsDone = true; return; }  
+        if (inFlight[cacheKey]) {  
+            inFlight[cacheKey].push(cardElem);  
+            return;  
         }  
+        inFlight[cacheKey] = [cardElem];  
+        new Lampa.Reguest().silent(  
+            Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
+            function (resp) {  
+                flushInFlight(cacheKey, resp, isTV);  
+            },  
+            function () {  
+                flushInFlight(cacheKey, null, isTV);  
+            },  
+            false,  
+            { cache: { life: CACHE_LIFE }, timeout: 10000 }  
+        );  
     }  
-  
     function onCardDataReady(cardElem) {  
+        if (destroyed) return;  
         processLabel(cardElem);  
         loadCardStatus(cardElem, cardElem.card_data);  
     }  
-  
     function queueWaitingCard(cardElem) {  
-        if (cardElem._tvsWait) return;  
+        if (destroyed || cardElem._tvsWait) return;  
         cardElem._tvsWait = true;  
         cardElem._tvsWaitSince = Date.now();  
         waitingCards.push(cardElem);  
@@ -458,7 +494,7 @@
                 var now = Date.now();  
                 for (var i = waitingCards.length - 1; i >= 0; i--) {  
                     var card = waitingCards[i];  
-                    if (destroyed || card._tvsDone || now - card._tvsWaitSince > WAIT_TIMEOUT) {  
+                    if (destroyed || card._tvsDone || !card.isConnected || now - card._tvsWaitSince > WAIT_TIMEOUT) {  
                         card._tvsWait = false;  
                         if (intersectionObserver) intersectionObserver.unobserve(card);  
                         waitingCards.splice(i, 1);  
@@ -478,7 +514,6 @@
             }, WAIT_TICK);  
         }  
     }  
-  
     function observeCardStatus(cardElem) {  
         if (cardElem._tvsAttached) return;  
         cardElem._tvsAttached = true;  
@@ -490,7 +525,6 @@
             queueWaitingCard(cardElem);  
         }  
     }  
-  
     function resetCard(card) {  
         var overlay = card.querySelector('.card__overlay');  
         if (overlay) overlay.parentNode.removeChild(overlay);  
@@ -501,7 +535,6 @@
         card._tvsWait = false;  
         card.removeAttribute('data-list-card');  
     }  
-  
     function handleCard(card) {  
         if (destroyed) return;  
         var dataId = card.card_data && card.card_data.id;  
@@ -515,13 +548,13 @@
         if (!pendingTimer) {  
             pendingTimer = setTimeout(function () {  
                 pendingTimer = null;  
+                if (destroyed) return;  
                 var batch = pendingCards;  
                 pendingCards = [];  
                 for (var i = 0; i < batch.length; i++) processOverlay(batch[i]);  
             }, BATCH_DELAY);  
         }  
     }  
-  
     function findParentCard(node) {  
         var el = node.parentNode;  
         while (el && el !== document.body) {  
@@ -530,11 +563,11 @@
         }  
         return null;  
     }  
-  
     function initCards() {  
         if (destroyed) return;  
         if (typeof IntersectionObserver !== 'undefined' && !intersectionObserver) {  
             intersectionObserver = new IntersectionObserver(function (entries) {  
+                if (destroyed) return;  
                 for (var i = 0; i < entries.length; i++) {  
                     var entry = entries[i];  
                     if (!entry.isIntersecting) continue;  
@@ -550,10 +583,11 @@
                         queueWaitingCard(cardElem);  
                     }  
                 }  
-            }, { threshold: 0.1 });  
+            }, { threshold: 0.1, rootMargin: '200px' });  
         }  
         if (!mutationObserver) {  
             mutationObserver = new MutationObserver(function (mutations) {  
+                if (destroyed) return;  
                 for (var i = 0; i < mutations.length; i++) {  
                     var addedNodes = mutations[i].addedNodes;  
                     for (var j = 0; j < addedNodes.length; j++) {  
@@ -563,9 +597,13 @@
                             handleCard(node);  
                         } else {  
                             var parentCard = findParentCard(node);  
-                            if (parentCard && parentCard.getAttribute('data-list-card')) relocateExisting(parentCard);  
+                            if (parentCard && parentCard.getAttribute('data-list-card')) {  
+                                relocateExisting(parentCard);  
+                            }  
                         }  
-                        if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
+                        if (node.querySelectorAll) {  
+                            [].forEach.call(node.querySelectorAll('.card'), handleCard);  
+                        }  
                     }  
                 }  
             });  
@@ -573,25 +611,35 @@
         mutationObserver.observe(document.body, { childList: true, subtree: true });  
         [].forEach.call(document.querySelectorAll('.card'), handleCard);  
     }  
-  
     function destroyCards() {  
         destroyed = true;  
+        started = false;  
         clearTimeout(pendingTimer);  
         pendingTimer = null;  
         pendingCards = [];  
         clearInterval(waitingTimer);  
         waitingTimer = null;  
         waitingCards = [];  
+        inFlight = {};  
         if (mutationObserver) { mutationObserver.disconnect(); mutationObserver = null; }  
         if (intersectionObserver) { intersectionObserver.disconnect(); intersectionObserver = null; }  
+        clearListeners();  
+        var styleCards = document.getElementById('floating-cards-plugin');  
+        if (styleCards) styleCards.parentNode.removeChild(styleCards);  
+        var styleMenu = document.getElementById('floating-menu-plugin');  
+        if (styleMenu) styleMenu.parentNode.removeChild(styleMenu);  
+        document.documentElement.style.removeProperty('--fm-top');  
     }  
-  
     function start() {  
-        document.head.insertAdjacentHTML('beforeend', '<style id="floating-cards-plugin">' + css + '</style>');  
+        if (started) return;  
+        started = true;  
+        destroyed = false;  
+        if (!document.getElementById('floating-cards-plugin')) {  
+            document.head.insertAdjacentHTML('beforeend', '<style id="floating-cards-plugin">' + css + '</style>');  
+        }  
         initFloatingMenu();  
         initCards();  
     }  
-  
     Lampa.Listener.follow('app', function (e) {  
         if (e.type === 'ready') start();  
         if (e.type === 'destroy') destroyCards();  
