@@ -39,8 +39,8 @@
         '.card__icons-inner>.card__icon{margin-bottom:0.2em}',  
         '.card__icon{filter:drop-shadow(0 1px 4px rgba(0,0,0,1)) drop-shadow(0 0 8px rgba(0,0,0,0.9))!important}',  
         '.card__overlay{position:absolute;left:0;right:0;bottom:0;padding:0.3em 0.3em 0.15em 0.3em;background:rgb(40,40,40);border-radius:0.5em 0.5em 1em 1em;box-shadow:0 0.1em 0.2em rgba(0,0,0,0.4);z-index:1;pointer-events:none;display:flex;flex-direction:column}',  
-        '.card__overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:0.1em;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;word-break:normal;overflow-wrap:break-word;padding-bottom:0.08em}',  
-        '.card--wide .card__overlay-title{font-size:1.2em;-webkit-line-clamp:1;line-clamp:1}',  
+        '.card__overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:0.1em;max-height:3.6em;word-break:normal;overflow-wrap:break-word}',  
+        '.card--wide .card__overlay-title{font-size:1.2em;max-height:1.44em}',  
         '.card__status-row{display:flex;align-items:baseline;margin-bottom:0.1em;line-height:1;overflow:hidden;white-space:nowrap;min-width:0}',  
         '.card__status-row:empty{display:none}',  
         '.card__status-row .card__status{position:static!important;left:auto!important;top:auto!important;bottom:auto!important;background:none!important;padding:0!important;border-radius:0!important;font-size:0.9em!important;display:flex!important;align-items:baseline!important;pointer-events:none;white-space:nowrap}',  
@@ -97,7 +97,6 @@
     var pendingTimer = null;  
     var waitingCards = [];  
     var waitingTimer = null;  
-    var intersectionObserver = null;  
     var mutationObserver = null;  
     var destroyed = false;  
     var started = false;  
@@ -110,20 +109,6 @@
         37: 'Вестерн', 10759: 'Экшен', 10762: 'Детский',  
         10765: 'НФ и Фэнтези', 10768: 'Война и Политика'  
     };  
-    function fillClampedTitle(el, text) {  
-        el.textContent = text;  
-        var lineHeight = parseFloat(getComputedStyle(el).lineHeight) || el.scrollHeight;  
-        var maxHeight = lineHeight * 2 + 2;  
-        if (el.scrollHeight <= maxHeight) return;  
-        var lo = 1, hi = text.length, best = 1;  
-        while (lo <= hi) {  
-            var mid = (lo + hi) >> 1;  
-            el.textContent = text.slice(0, mid).replace(/\s+$/, '') + '...';  
-            if (el.scrollHeight <= maxHeight) { best = mid; lo = mid + 1; }  
-            else hi = mid - 1;  
-        }  
-        el.textContent = text.slice(0, best).replace(/\s+$/, '') + '...';  
-    }  
     function relocateExisting(card) {  
         var statusRow = card.querySelector('.card__status-row');  
         var badge = card.querySelector('.card__badge');  
@@ -186,7 +171,7 @@
         overlay.appendChild(badge);  
         view.appendChild(overlay);  
         var title = getTitle(card);  
-        if (title) fillClampedTitle(overlayTitle, title);  
+        if (title) overlayTitle.textContent = title;  
         else overlayTitle.style.display = 'none';  
         relocateExisting(card);  
     }  
@@ -438,13 +423,11 @@
                     var card = waitingCards[i];  
                     if (destroyed || card._tvsDone || now - card._tvsWaitSince > WAIT_TIMEOUT) {  
                         card._tvsWait = false;  
-                        if (intersectionObserver) intersectionObserver.unobserve(card);  
                         waitingCards.splice(i, 1);  
                         continue;  
                     }  
                     if (card.card_data) {  
                         card._tvsWait = false;  
-                        if (intersectionObserver) intersectionObserver.unobserve(card);  
                         waitingCards.splice(i, 1);  
                         onCardDataReady(card);  
                     }  
@@ -459,8 +442,12 @@
     function observeCardStatus(cardElem) {  
         if (cardElem._tvsAttached) return;  
         cardElem._tvsAttached = true;  
-        if (intersectionObserver) {  
-            intersectionObserver.observe(cardElem);  
+        if (window.$) {  
+            $(cardElem).one('visible', function () {  
+                if (destroyed || cardElem._tvsDone) return;  
+                if (cardElem.card_data) onCardDataReady(cardElem);  
+                else queueWaitingCard(cardElem);  
+            });  
         } else if (cardElem.card_data) {  
             onCardDataReady(cardElem);  
         } else {  
@@ -475,6 +462,7 @@
         card._tvsDone = false;  
         card._tvsAttached = false;  
         card._tvsWait = false;  
+        delete card._csDataId;  
         card.removeAttribute('data-list-card');  
     }  
     function handleCard(card) {  
@@ -482,7 +470,6 @@
         var dataId = card.card_data && card.card_data.id;  
         if (card._csDataId !== undefined && dataId && card._csDataId !== dataId) resetCard(card);  
         if (dataId) card._csDataId = dataId;  
-        processLabel(card);  
         observeCardStatus(card);  
         if (card.getAttribute('data-list-card')) return;  
         card.setAttribute('data-list-card', '1');  
@@ -506,29 +493,13 @@
     }  
     function initCards() {  
         if (destroyed) return;  
-        if (typeof IntersectionObserver !== 'undefined' && !intersectionObserver) {  
-            intersectionObserver = new IntersectionObserver(function (entries) {  
-                for (var i = 0; i < entries.length; i++) {  
-                    var entry = entries[i];  
-                    if (!entry.isIntersecting) continue;  
-                    var cardElem = entry.target;  
-                    if (cardElem._tvsDone) {  
-                        intersectionObserver.unobserve(cardElem);  
-                        continue;  
-                    }  
-                    if (cardElem.card_data) {  
-                        intersectionObserver.unobserve(cardElem);  
-                        onCardDataReady(cardElem);  
-                    } else {  
-                        queueWaitingCard(cardElem);  
-                    }  
-                }  
-            }, { threshold: 0.1 });  
-        }  
         if (!mutationObserver) {  
             mutationObserver = new MutationObserver(function (mutations) {  
                 for (var i = 0; i < mutations.length; i++) {  
-                    var addedNodes = mutations[i].addedNodes;  
+                    var mutation = mutations[i];  
+                    var target = mutation.target;  
+                    if (target && target.nodeType === 1 && target.closest && target.closest('.card__overlay')) continue;  
+                    var addedNodes = mutation.addedNodes;  
                     for (var j = 0; j < addedNodes.length; j++) {  
                         var node = addedNodes[j];  
                         if (node.nodeType !== 1) continue;  
@@ -556,7 +527,11 @@
         waitingTimer = null;  
         waitingCards = [];  
         if (mutationObserver) { mutationObserver.disconnect(); mutationObserver = null; }  
-        if (intersectionObserver) { intersectionObserver.disconnect(); intersectionObserver = null; }  
+        if (window.$) $('.card').off('visible');  
+        var styleEl = document.getElementById('floating-cards-plugin');  
+        if (styleEl) styleEl.parentNode.removeChild(styleEl);  
+        var menuStyleEl = document.getElementById('floating-menu-plugin');  
+        if (menuStyleEl) menuStyleEl.parentNode.removeChild(menuStyleEl);  
     }  
     function start() {  
         if (started) return;  
