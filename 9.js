@@ -423,7 +423,8 @@ if (Lampa.Storage.listener && typeof Lampa.Storage.listener.follow === 'function
         [].forEach.call(document.querySelectorAll('.card__overlay'), function (el) { el.parentNode.removeChild(el); });  
         [].forEach.call(document.querySelectorAll('.card[data-list-card]'), function (el) { el.removeAttribute('data-list-card'); });  
     }  
-    function start() {  
+    function start() { 
+        window.onerror = function (msg, src, line) { Lampa.Noty.show('ERR: ' + msg + ' @' + line); };
         if (started) return;  
         started = true;  
         destroyed = false;  
