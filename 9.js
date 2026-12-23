@@ -62,8 +62,12 @@
     };  
     var inFlight = {};  
     var mutationObserver = null;  
-    var active = false;  
-    var network = new Lampa.Reguest();  
+    var pendingNodes = [];  
+    var pendingFrame = 0;  
+    var destroyed = false;  
+    var started = false;  
+    var request = new Lampa.Reguest();  
+    var BADGE_SELECTOR = '.card__vote,.card__quality,.card__type,.card__status,.card__icons,.card-watched';  
     function initFloatingMenu() {  
         if (!Lampa.Platform.screen('tv')) return;  
         if (!document.getElementById('floating-menu-plugin')) {  
@@ -98,7 +102,7 @@
         if (vote) badgeRight.appendChild(vote);  
     }  
     function processOverlay(card) {  
-        if (!active) return;  
+        if (destroyed) return;  
         var view = card.querySelector('.card__view');  
         if (!view || view.querySelector('.card__overlay')) return;  
         var data = card.card_data || {};  
@@ -146,7 +150,7 @@
         return allGenres[ids[0]] || (isTv ? 'Сериал' : 'Фильм');  
     }  
     function processLabel(card) {  
-        if (!active || !card.card_data) return;  
+        if (destroyed || !card.card_data) return;  
         [].forEach.call(card.querySelectorAll('.card__type'), function (el) {  
             if (el.textContent === 'TV') el.parentNode.removeChild(el);  
         });  
@@ -287,7 +291,7 @@
         return null;  
     }  
     function applyLabel(cardElem, info, isTV) {  
-        if (!active || cardElem._tvsDone) return;  
+        if (destroyed || cardElem._tvsDone) return;  
         cardElem._tvsDone = true;  
         if (!info || !cardElem.card_data || cardElem.card_data.id !== info.id) return;  
         var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
@@ -310,7 +314,7 @@
         else viewElem.appendChild(label);  
     }  
     function loadCardStatus(cardElem, data) {  
-        if (!active || cardElem._tvsDone) return;  
+        if (destroyed || cardElem._tvsDone) return;  
         if (data.known_for_department !== undefined || (data.profile_path && !data.poster_path && !data.backdrop_path)) {  
             cardElem._tvsDone = true;  
             return;  
@@ -323,7 +327,7 @@
             return;  
         }  
         inFlight[cacheKey] = [cardElem];  
-        network.silent(  
+        request.silent(  
             Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
             function (resp) {  
                 var queue = inFlight[cacheKey] || [];  
@@ -341,22 +345,21 @@
     }  
     function onCardVisible() {  
         this.removeEventListener('visible', onCardVisible);  
-        if (!active || this._tvsDone) return;  
+        if (destroyed || this._tvsDone) return;  
         if (this.card_data) loadCardStatus(this, this.card_data);  
     }  
     function handleCard(card) {  
-        if (!active || card._tvsAttached) return;  
+        if (destroyed || card._tvsAttached) return;  
         card._tvsAttached = true;  
-        if (!card.getAttribute('data-list-card')) {  
-            card.setAttribute('data-list-card', '1');  
-            processOverlay(card);  
-        }  
         processLabel(card);  
         if (card.called_visible) {  
             if (card.card_data) loadCardStatus(card, card.card_data);  
         } else {  
             card.addEventListener('visible', onCardVisible);  
         }  
+        if (card.getAttribute('data-list-card')) return;  
+        card.setAttribute('data-list-card', '1');  
+        processOverlay(card);  
     }  
     function findParentCard(node) {  
         var el = node.parentNode;  
@@ -370,29 +373,40 @@
         if (node.nodeType !== 1 || !node.isConnected) return;  
         if (node.classList && node.classList.contains('card')) {  
             handleCard(node);  
-        } else {  
+        } else if ((node.matches && node.matches(BADGE_SELECTOR)) || (node.querySelector && node.querySelector(BADGE_SELECTOR))) {  
             var parentCard = findParentCard(node);  
             if (parentCard && parentCard.getAttribute('data-list-card')) relocateExisting(parentCard);  
         }  
         if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
     }  
+    function flushPending() {  
+        pendingFrame = 0;  
+        var nodes = pendingNodes;  
+        pendingNodes = [];  
+        if (destroyed) return;  
+        for (var i = 0; i < nodes.length; i++) processNode(nodes[i]);  
+    }  
     function initCards() {  
-        if (!active) return;  
+        if (destroyed) return;  
         if (!mutationObserver) {  
             mutationObserver = new MutationObserver(function (mutations) {  
-                if (!active) return;  
+                if (destroyed) return;  
                 for (var i = 0; i < mutations.length; i++) {  
                     var addedNodes = mutations[i].addedNodes;  
-                    for (var j = 0; j < addedNodes.length; j++) processNode(addedNodes[j]);  
+                    for (var j = 0; j < addedNodes.length; j++) pendingNodes.push(addedNodes[j]);  
                 }  
+                if (!pendingFrame) pendingFrame = requestAnimationFrame(flushPending);  
             });  
         }  
         mutationObserver.observe(document.body, { childList: true, subtree: true });  
         [].forEach.call(document.querySelectorAll('.card'), handleCard);  
     }  
     function destroyCards() {  
-        active = false;  
+        destroyed = true;  
+        started = false;  
         inFlight = {};  
+        pendingNodes = [];  
+        if (pendingFrame) { cancelAnimationFrame(pendingFrame); pendingFrame = 0; }  
         if (mutationObserver) { mutationObserver.disconnect(); mutationObserver = null; }  
         document.body.classList.remove('iface');  
         var styleCards = document.getElementById('floating-cards-plugin');  
@@ -404,8 +418,9 @@
         [].forEach.call(document.querySelectorAll('.card[data-list-card]'), function (el) { el.removeAttribute('data-list-card'); });  
     }  
     function start() {  
-        if (active) return;  
-        active = true;  
+        if (started) return;  
+        started = true;  
+        destroyed = false;  
         document.body.classList.add('iface');  
         if (!document.getElementById('floating-cards-plugin')) {  
             document.head.insertAdjacentHTML('beforeend', '<style id="floating-cards-plugin">' + css + '</style>');  
