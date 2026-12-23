@@ -60,7 +60,6 @@
         10764: 'Реалити-шоу', 10765: 'НФ и Фэнтези', 10766: 'Мыльная опера',  
         10767: 'Ток-шоу', 10768: 'Война и Политика'  
     };  
-    var CACHE_LIFE = 1440;  
     var inFlight = {};  
     var mutationObserver = null;  
     var pendingNodes = [];  
@@ -291,8 +290,12 @@
         if (status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
         return null;  
     }  
-    function renderStatusLabel(cardElem, labelInfo) {  
-        if (destroyed) return;  
+    function applyLabel(cardElem, info, isTV) {  
+        if (destroyed || cardElem._tvsDone) return;  
+        cardElem._tvsDone = true;  
+        if (!info || !cardElem.card_data || cardElem.card_data.id !== info.id) return;  
+        var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
+        if (!labelInfo || !labelInfo.text) return;  
         var viewElem = cardElem.querySelector('.card__view');  
         if (!viewElem) return;  
         var label = document.createElement('div');  
@@ -310,14 +313,6 @@
         if (statusRow) statusRow.appendChild(label);  
         else viewElem.appendChild(label);  
     }  
-    function applyLabel(cardElem, info, isTV) {  
-        if (destroyed || cardElem._tvsDone) return;  
-        cardElem._tvsDone = true;  
-        if (!info || !cardElem.card_data || cardElem.card_data.id !== info.id) return;  
-        var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
-        if (!labelInfo || !labelInfo.text) return;  
-        renderStatusLabel(cardElem, labelInfo);  
-    }  
     function loadCardStatus(cardElem, data) {  
         if (destroyed || cardElem._tvsDone) return;  
         if (data.known_for_department !== undefined || (data.profile_path && !data.poster_path && !data.backdrop_path)) {  
@@ -325,14 +320,12 @@
             return;  
         }  
         var isTV = !!(data.original_name || data.first_air_date);  
-        var canRequest = isTV || data.release_date || data.original_title;  
-        if (!canRequest) { cardElem._tvsDone = true; return; }  
+        if (!(isTV || data.release_date || data.original_title)) { cardElem._tvsDone = true; return; }  
         var cacheKey = (isTV ? 'tv' : 'movie') + '_' + data.id;  
         if (inFlight[cacheKey]) {  
             inFlight[cacheKey].push(cardElem);  
             return;  
         }  
-        if (Object.keys(inFlight).length > 200) inFlight = {};  
         inFlight[cacheKey] = [cardElem];  
         request.silent(  
             Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
@@ -347,7 +340,7 @@
                 for (var i = 0; i < queue.length; i++) queue[i]._tvsDone = true;  
             },  
             false,  
-            { cache: { life: CACHE_LIFE }, timeout: 10000 }  
+            { cache: { life: 1440 }, timeout: 10000 }  
         );  
     }  
     function onCardVisible() {  
@@ -368,10 +361,6 @@
         card.setAttribute('data-list-card', '1');  
         processOverlay(card);  
     }  
-    function isBadgeElement(node) {  
-        return (node.matches && node.matches(BADGE_SELECTOR)) ||  
-               (node.querySelector && node.querySelector(BADGE_SELECTOR));  
-    }  
     function findParentCard(node) {  
         var el = node.parentNode;  
         while (el && el !== document.body) {  
@@ -384,19 +373,17 @@
         if (node.nodeType !== 1 || !node.isConnected) return;  
         if (node.classList && node.classList.contains('card')) {  
             handleCard(node);  
-        } else if (isBadgeElement(node)) {  
+        } else if ((node.matches && node.matches(BADGE_SELECTOR)) || (node.querySelector && node.querySelector(BADGE_SELECTOR))) {  
             var parentCard = findParentCard(node);  
-            if (parentCard && parentCard.getAttribute('data-list-card')) {  
-                relocateExisting(parentCard);  
-            }  
+            if (parentCard && parentCard.getAttribute('data-list-card')) relocateExisting(parentCard);  
         }  
         if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
     }  
     function flushPending() {  
         pendingFrame = 0;  
-        if (destroyed) { pendingNodes = []; return; }  
         var nodes = pendingNodes;  
         pendingNodes = [];  
+        if (destroyed) return;  
         for (var i = 0; i < nodes.length; i++) processNode(nodes[i]);  
     }  
     function initCards() {  
@@ -406,16 +393,13 @@
                 if (destroyed) return;  
                 for (var i = 0; i < mutations.length; i++) {  
                     var addedNodes = mutations[i].addedNodes;  
-                    for (var j = 0; j < addedNodes.length; j++) {  
-                        pendingNodes.push(addedNodes[j]);  
-                    }  
+                    for (var j = 0; j < addedNodes.length; j++) pendingNodes.push(addedNodes[j]);  
                 }  
                 if (!pendingFrame) pendingFrame = requestAnimationFrame(flushPending);  
             });  
         }  
-        var root = document.querySelector('.activitys__slides') || document.body;  
-        mutationObserver.observe(root, { childList: true, subtree: true });  
-        [].forEach.call(root.querySelectorAll('.card'), handleCard);  
+        mutationObserver.observe(document.body, { childList: true, subtree: true });  
+        [].forEach.call(document.querySelectorAll('.card'), handleCard);  
     }  
     function destroyCards() {  
         destroyed = true;  
