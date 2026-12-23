@@ -47,7 +47,7 @@
     var componentName = 'shmitt7_plugins';  
     var network = new Lampa.Reguest();  
     var KP_API_URL = 'https://kinopoiskapiunofficial.tech';  
-    var KP_API_KEY = 'e52f3b80-3182-4930-b9aa-a349eaa7df23';  
+    var KP_API_KEY = '14342b35-714b-449d-bf10-30d0d9ac22e6';  
     // FIX: таймаут снижен с 15000 до 6000 — при мёртвом API линия быстрее падает в кэш  
     var KP_HEADER = {headers: {'X-API-KEY': KP_API_KEY}, cache: {life: 180}, timeout: 6000};  
     var CYRILLIC = /[\u0400-\u04FF]/;  
