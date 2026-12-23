@@ -71,7 +71,7 @@
     var mutationObserver = null;  
     var destroyed = false;  
     var started = false;  
-    var request = null;  
+    var request = new Lampa.Reguest();  
     function initFloatingMenu() {  
         if (!Lampa.Platform.screen('tv')) return;  
         if (!document.getElementById('floating-menu-plugin')) {  
@@ -84,11 +84,11 @@
             document.documentElement.style.setProperty('--fm-top', headHeight + 'px');  
         }  
         Lampa.Listener.follow('resize_end', update);  
-        Lampa.Storage.listener.follow('change', function (e) {  
-            if (e.name === 'interface_size') update();  
-        });  
-        update();  
-    }  
+if (Lampa.Storage.listener && typeof Lampa.Storage.listener.follow === 'function') {  
+    Lampa.Storage.listener.follow('change', function (e) {  
+        if (e.name === 'interface_size') update();  
+    });  
+}  
     function relocateExisting(card) {  
         var statusRow = card.querySelector('.card__status-row');  
         var badge = card.querySelector('.card__badge');  
@@ -333,8 +333,7 @@
             inFlight[cacheKey].push(cardElem);  
             return;  
         }  
-        inFlight[cacheKey] = [cardElem];
-        if (!request) request = new Lampa.Reguest();
+        inFlight[cacheKey] = [cardElem];  
         request.silent(  
             Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
             function (resp) {  
