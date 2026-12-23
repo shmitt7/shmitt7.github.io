@@ -1,4 +1,4 @@
-function () {  
+(function () {  
     if (window.interfaceLampa) return;  
     window.interfaceLampa = true;  
     var menuCss = [  
