@@ -1,4 +1,7 @@
 (function () {  
+    window.onerror = function (msg, src, line, col) {  
+        Lampa.Noty.show('ERR: ' + msg + ' @' + line + ':' + col);  
+    };  
     if (window.interfaceLampa) return;  
     window.interfaceLampa = true;  
     var menuCss = [  
@@ -84,11 +87,11 @@
             document.documentElement.style.setProperty('--fm-top', headHeight + 'px');  
         }  
         Lampa.Listener.follow('resize_end', update);  
-if (Lampa.Storage.listener && typeof Lampa.Storage.listener.follow === 'function') {  
-    Lampa.Storage.listener.follow('change', function (e) {  
-        if (e.name === 'interface_size') update();  
-    });  
-}  
+        Lampa.Storage.listener.follow('change', function (e) {  
+            if (e.name === 'interface_size') update();  
+        });  
+        update();  
+    }  
     function relocateExisting(card) {  
         var statusRow = card.querySelector('.card__status-row');  
         var badge = card.querySelector('.card__badge');  
@@ -423,8 +426,7 @@ if (Lampa.Storage.listener && typeof Lampa.Storage.listener.follow === 'function
         [].forEach.call(document.querySelectorAll('.card__overlay'), function (el) { el.parentNode.removeChild(el); });  
         [].forEach.call(document.querySelectorAll('.card[data-list-card]'), function (el) { el.removeAttribute('data-list-card'); });  
     }  
-    function start() { 
-        window.onerror = function (msg, src, line) { Lampa.Noty.show('ERR: ' + msg + ' @' + line); };
+    function start() {
         if (started) return;  
         started = true;  
         destroyed = false;  
