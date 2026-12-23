@@ -71,7 +71,7 @@
     var mutationObserver = null;  
     var destroyed = false;  
     var started = false;  
-    var request = new Lampa.Reguest();  
+    var request = null;  
     function initFloatingMenu() {  
         if (!Lampa.Platform.screen('tv')) return;  
         if (!document.getElementById('floating-menu-plugin')) {  
@@ -333,7 +333,8 @@
             inFlight[cacheKey].push(cardElem);  
             return;  
         }  
-        inFlight[cacheKey] = [cardElem];  
+        inFlight[cacheKey] = [cardElem];
+        if (!request) request = new Lampa.Reguest();
         request.silent(  
             Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
             function (resp) {  
