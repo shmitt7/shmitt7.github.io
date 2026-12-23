@@ -54,7 +54,7 @@
         'body.iface-mod .card__badge-right .card__quality{position:static!important;padding:0!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;border-radius:0!important}',  
         'body.iface-mod .card__badge-right .card__quality>div{display:inline}',  
         'body.iface-mod .card__badge-right .card__vote{position:static!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;padding:0!important;border-radius:0!important}',  
-        'body.iface-mod .card[data-list-card] .card__status-row .card__status,body.iface-mod .card[data-list-card] .card__badge .card__type,body.iface-mod .card[data-list-card] .card__badge-right .card__quality,body.iface-mod .card[data-list-card] .card__badge-right .card__vote{visibility:visible!important}',  
+        'body.iface-mod .card[data-list-card] .card__view>.card__status,body.iface-mod .card[data-list-card] .card__view>.card__type,body.iface-mod .card[data-list-card] .card__view>.card__quality,body.iface-mod .card[data-list-card] .card__view>.card__vote{visibility:hidden!important}',  
         'body.iface-mod .card__status-row .card__status,body.iface-mod .card__badge .card__type,body.iface-mod .card__badge-right .card__quality,body.iface-mod .card__badge-right .card__vote{visibility:visible!important}'  
     ].join('');  
     var allGenres = {  
