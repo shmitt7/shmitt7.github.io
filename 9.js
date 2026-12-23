@@ -63,6 +63,8 @@
     var CACHE_LIFE = 1440;  
     var inFlight = {};  
     var mutationObserver = null;  
+    var pendingNodes = [];  
+    var pendingFrame = 0;  
     var destroyed = false;  
     var started = false;  
     var request = new Lampa.Reguest();  
@@ -330,6 +332,7 @@
             inFlight[cacheKey].push(cardElem);  
             return;  
         }  
+        if (Object.keys(inFlight).length > 200) inFlight = {};  
         inFlight[cacheKey] = [cardElem];  
         request.silent(  
             Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
@@ -377,6 +380,25 @@
         }  
         return null;  
     }  
+    function processNode(node) {  
+        if (node.nodeType !== 1 || !node.isConnected) return;  
+        if (node.classList && node.classList.contains('card')) {  
+            handleCard(node);  
+        } else if (isBadgeElement(node)) {  
+            var parentCard = findParentCard(node);  
+            if (parentCard && parentCard.getAttribute('data-list-card')) {  
+                relocateExisting(parentCard);  
+            }  
+        }  
+        if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
+    }  
+    function flushPending() {  
+        pendingFrame = 0;  
+        if (destroyed) { pendingNodes = []; return; }  
+        var nodes = pendingNodes;  
+        pendingNodes = [];  
+        for (var i = 0; i < nodes.length; i++) processNode(nodes[i]);  
+    }  
     function initCards() {  
         if (destroyed) return;  
         if (!mutationObserver) {  
@@ -385,28 +407,22 @@
                 for (var i = 0; i < mutations.length; i++) {  
                     var addedNodes = mutations[i].addedNodes;  
                     for (var j = 0; j < addedNodes.length; j++) {  
-                        var node = addedNodes[j];  
-                        if (node.nodeType !== 1) continue;  
-                        if (node.classList && node.classList.contains('card')) {  
-                            handleCard(node);  
-                        } else if (isBadgeElement(node)) {  
-                            var parentCard = findParentCard(node);  
-                            if (parentCard && parentCard.getAttribute('data-list-card')) {  
-                                relocateExisting(parentCard);  
-                            }  
-                        }  
-                        if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
+                        pendingNodes.push(addedNodes[j]);  
                     }  
                 }  
+                if (!pendingFrame) pendingFrame = requestAnimationFrame(flushPending);  
             });  
         }  
-        mutationObserver.observe(document.body, { childList: true, subtree: true });  
-        [].forEach.call(document.querySelectorAll('.card'), handleCard);  
+        var root = document.querySelector('.activitys__slides') || document.body;  
+        mutationObserver.observe(root, { childList: true, subtree: true });  
+        [].forEach.call(root.querySelectorAll('.card'), handleCard);  
     }  
     function destroyCards() {  
         destroyed = true;  
         started = false;  
         inFlight = {};  
+        pendingNodes = [];  
+        if (pendingFrame) { cancelAnimationFrame(pendingFrame); pendingFrame = 0; }  
         if (mutationObserver) { mutationObserver.disconnect(); mutationObserver = null; }  
         document.body.classList.remove('iface');  
         var styleCards = document.getElementById('floating-cards-plugin');  
