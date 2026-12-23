@@ -498,14 +498,28 @@
     }  
   
     function start() {  
-        if (started) return;  
-        started = true;  
-        destroyed = false;  
-        if (!document.getElementById('floating-cards-plugin')) {  
-            document.head.insertAdjacentHTML('beforeend', '<style id="floating-cards-plugin">' + css + '</style>');  
-        }  
-        initFloatingMenu();  
-        initCards();  
+    if (started) return;  
+    started = true;  
+    destroyed = false;  
+  
+    // --- DEBUG: проверка доступности жанров ---  
+    try {  
+        var g = Lampa.TMDB.genres;  
+        var movieCount = g && g.movie ? g.movie.length : 0;  
+        var tvCount = g && g.tv ? g.tv.length : 0;  
+        var sample = movieCount ? JSON.stringify(g.movie[0]) : 'нет';  
+        Lampa.Noty.show('genres: movie=' + movieCount + ' tv=' + tvCount + ' | ' + sample);  
+        console.log('TMDB.genres:', g);  
+    } catch (e) {  
+        Lampa.Noty.show('genres ERROR: ' + e.message);  
+    }  
+    // --- /DEBUG ---  
+  
+    if (!document.getElementById('floating-cards-plugin')) {  
+        document.head.insertAdjacentHTML('beforeend', '<style id="floating-cards-plugin">' + css + '</style>');  
+    }  
+    initFloatingMenu();  
+    initCards();  
     }  
   
     Lampa.Listener.follow('app', function (e) {  
