@@ -35,8 +35,7 @@
         { url: 'https://shmitt7.github.io/buttons.js', name: 'Цветные кнопки просмотра', descr: 'Раздельные цветные кнопки для источников просмотра в карточке фильма' },  
         { url: 'https://shmitt7.github.io/cardMobile.js', name: 'Карточка фильма для телефона', descr: 'Меняет визуальный вид полной карточки на телефоне' },  
         { url: 'https://shmitt7.github.io/cardTV.js', name: 'Карточка фильма', descr: 'Меняет визуальный вид полной карточки на TV' },  
-        { url: 'https://shmitt7.github.io/cards.js', name: 'Карточки в списках', descr: 'Меняет визуальный вид карточки в списках, добавляет жанр и статус выхода фильмов и сериалов' },  
-        { url: 'https://shmitt7.github.io/menu.js', name: 'Плавающее меню', descr: 'Новое оформление всех меню на TV' },  
+        { url: 'https://shmitt7.github.io/interface.js', name: 'Новый интерфейс', descr: 'Меняет вид карточек в списках и делает меню плавающим' },    
         { url: 'https://shmitt7.github.io/parser.js', name: 'Дополнительные кнопки Торрента', descr: 'Управление общедоступными парсерами. Доступ: Карточка → Торренты → кнопка µTorrent в шапке | Долгий тап на карточку → Парсер' },  
         { url: 'https://shmitt7.github.io/quality.js', name: 'Отметка качества', descr: 'Отображение доступного качества видео 4K, HD, TS' },  
         { url: 'https://shmitt7.github.io/rating.js', name: 'Рейтинг КиноПоиск с логотипом', descr: 'Отображение рейтинга КиноПоиск с логотипом на карточке | Рейтинг без логотипа - TMDB' },  
@@ -48,8 +47,7 @@
     var network = new Lampa.Reguest();  
     var KP_API_URL = 'https://kinopoiskapiunofficial.tech';  
     var KP_API_KEY = '14342b35-714b-449d-bf10-30d0d9ac22e6';  
-    // FIX: таймаут снижен с 15000 до 6000 — при мёртвом API линия быстрее падает в кэш  
-    var KP_HEADER = {headers: {'X-API-KEY': KP_API_KEY}, cache: {life: 180}, timeout: 6000};  
+    var KP_HEADER = {headers: {'X-API-KEY': KP_API_KEY}, cache: {life: 180}, timeout: 15000};  
     var CYRILLIC = /[\u0400-\u04FF]/;  
     var LATIN = /[A-Za-z\u00C0-\u024F]/;  
     var DIGIT = /[0-9]/;  
@@ -203,24 +201,13 @@
     function cubLoader(url, page, ok, fail) {  
         loadCubLine(page, function (data) { data ? ok(data) : fail(); });  
     }  
-    // FIX: линия кэшируется — при ошибке/таймауте KP API показывается последний удачный результат  
     function kpLine(type, title) {  
         return function (done) {  
-            var cacheKey = 'kp_line_' + type;  
-            var emitParams = {emit: {onlyMore: function () {  
-                Lampa.Activity.push({url: type, title: title, component: 'kinopoisk_category', page: 1});  
-            }}};  
             loadKpLine(type, 1, function (data) {  
-                if (!data || !data.results.length) {  
-                    var cached = Lampa.Storage.get(cacheKey, 'null');  
-                    if (cached && cached.results && cached.results.length) {  
-                        done({title: title, url: type, results: cached.results, total_pages: 2, params: emitParams});  
-                        return;  
-                    }  
-                    done(); return;  
-                }  
-                Lampa.Storage.set(cacheKey, {results: data.results});  
-                done({title: title, url: type, results: data.results, total_pages: 2, params: emitParams});  
+                if (!data || !data.results.length) { done(); return; }  
+                done({title: title, url: type, results: data.results, total_pages: 2, params: {emit: {onlyMore: function () {  
+                    Lampa.Activity.push({url: type, title: title, component: 'kinopoisk_category', page: 1});  
+                }}}});  
             });  
         };  
     }  
