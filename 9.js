@@ -3,16 +3,26 @@
     window.fullCardUnified = true;  
     var imgCache = {};  
     var network = new Lampa.Reguest();  
+    var isTvScreen = Lampa.Platform.screen('tv');  
     var FORMAT_PATTERNS = [': ', ' - ', ' \u2013', ' \u2014'];  
     var ICONS = {  
         play: '<svg width="24" height="24" viewBox="0 0 48 48"><path fill="#3B82F6" d="M16.5 7.4C13 5.5 8.6 7.4 8.6 11.6v24.8c0 4.2 4.4 6.1 7.9 4.2l21.8-12.4c3.5-2 3.5-6.4 0-8.4z"/></svg>',  
         '.view--torrent': '<svg width="24" height="24" viewBox="0 0 48 48"><path fill="#4caf50" d="M23.501,44.125c11.016,0,20-8.984,20-20c0-11.015-8.984-20-20-20c-11.016,0-20,8.985-20,20C3.501,35.141,12.485,44.125,23.501,44.125z"/><path fill="#fff" d="M43.252,27.114C39.718,25.992,38.055,19.625,34,11l-7,1.077c1.615,4.905,8.781,16.872,0.728,18.853C20.825,32.722,17.573,20.519,15,14l-8,2l10.178,27.081c1.991,0.67,4.112,1.044,6.323,1.044c0.982,0,1.941-0.094,2.885-0.232l-4.443-8.376c6.868,1.552,12.308-0.869,12.962-6.203c1.727,2.29,4.089,3.183,6.734,3.172C42.419,30.807,42.965,29.006,43.252,27.114z"/></svg>',  
         '.view--trailer': '<svg width="24" height="24" viewBox="0 0 48 48"><path d="M47.044 12.3709C46.7726 11.3497 46.2378 10.4178 45.493 9.66822C44.7483 8.91869 43.8197 8.37791 42.8003 8.1C39.0476 7.09091 24.0476 7.09091 24.0476 7.09091C24.0476 7.09091 9.04761 7.09091 5.29488 8.1C4.27547 8.37791 3.34693 8.91869 2.60218 9.66822C1.85744 10.4178 1.32262 11.3497 1.05124 12.3709C0.0476075 16.14 0.0476074 24 0.0476074 24C0.0476074 24 0.0476075 31.86 1.05124 35.6291C1.32262 36.6503 1.85744 37.5822 2.60218 38.3318C3.34693 39.0813 4.27547 39.6221 5.29488 39.9C9.04761 40.9091 24.0476 40.9091 24.0476 40.9091C24.0476 40.9091 39.0476 40.9091 42.8003 39.9C43.8197 39.6221 44.7483 39.0813 45.493 38.3318C46.2378 37.5822 46.7726 36.6503 47.044 35.6291C48.0476 31.86 48.0476 24 48.0476 24C48.0476 24 48.0476 16.14 47.044 12.3709Z" fill="#FF0302"/><path d="M19.1385 31.1373V16.8628L31.684 24.0001L19.1385 31.1373Z" fill="#FEFEFE"/></svg>'  
     };  
-    var isTvScreen = Lampa.Platform.screen('tv');  
-    var P = isTvScreen ? 'fcu-tv' : 'fcu-m';  
     function escapeHtml(s) {  
         return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');  
+    }  
+    function join(parts) {  
+        return parts.filter(Boolean).join(' \u2022 ');  
+    }  
+    function badge(text) {  
+        return $('<span class="fcu-badge"></span>').text(text);  
+    }  
+    function row() {  
+        var items = [].slice.call(arguments).filter(Boolean);  
+        if (!items.length) return null;  
+        return $('<div class="' + (isTvScreen ? 'fcu-center-row' : 'fcu-row') + '"></div>').append(items);  
     }  
     function formatTitle(text) {  
         if (!text || text.length <= 30) return null;  
@@ -78,17 +88,103 @@
         el.html('<span style="display:inline-flex;align-items:center;' + (pos > neg ? 'color:#6fcf6f' : 'color:#fff') + '"><img class="fcu-react-icon" src="' + base + 'fire.svg" style="margin-right:0.2em">' + Lampa.Utils.bigNumberToShort(pos) + '</span><span style="color:#fff;margin:0 0.3em">\u2022</span><span style="display:inline-flex;align-items:center;' + (neg > pos ? 'color:#e05555' : 'color:#fff') + '"><img class="fcu-react-icon" src="' + base + 'shit.svg" style="margin-right:0.2em">' + Lampa.Utils.bigNumberToShort(neg) + '</span>');  
         return el;  
     }  
-    function pickPoster(posters) {  
-        var textless = (posters || []).filter(function (p) {  
-            return p.file_path && p.file_path.slice(-4) !== '.svg' && p.iso_639_1 === null;  
+    function pickImage(list, lang) {  
+        var filtered = (list || []).filter(function (p) {  
+            return p.file_path && p.file_path.slice(-4) !== '.svg' && p.iso_639_1 === lang;  
         }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
-        return textless.length ? Lampa.TMDB.image('t/p/original' + textless[0].file_path) : null;  
+        return filtered.length ? Lampa.TMDB.image('t/p/original' + filtered[0].file_path) : null;  
     }  
-    function pickLogo(logos) {  
-        var ru = (logos || []).filter(function (l) {  
-            return l.file_path && l.file_path.slice(-4) !== '.svg' && l.iso_639_1 === 'ru';  
-        }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
-        return ru.length ? Lampa.TMDB.image('t/p/original' + ru[0].file_path) : null;  
+    function buildTvStatus(movie) {  
+        var lastEpisode = movie.last_episode_to_air;  
+        var currentSeason = lastEpisode ? lastEpisode.season_number : 0;  
+        var totalSeasons = movie.number_of_seasons || 0;  
+        var totalEpisodes = movie.number_of_episodes || 0;  
+        var airedTotal = 0;  
+        if (movie.seasons && lastEpisode) {  
+            for (var si = 0; si < movie.seasons.length; si++) {  
+                var season = movie.seasons[si];  
+                if (season.season_number > 0 && season.season_number < currentSeason) airedTotal += season.episode_count || 0;  
+            }  
+            airedTotal += lastEpisode.episode_number || 0;  
+        }  
+        var nextEpisodeText = '';  
+        var nextEpisode = movie.next_episode_to_air;  
+        if (nextEpisode && nextEpisode.air_date) {  
+            var daysLeft = Math.ceil((Lampa.Utils.parseToDate(nextEpisode.air_date).getTime() - Date.now()) / 86400000);  
+            if (daysLeft > 0) nextEpisodeText = Lampa.Lang.translate('full_next_episode') + ': ' + Lampa.Utils.parseTime(nextEpisode.air_date).short + ' / ' + Lampa.Lang.translate('full_episode_days_left') + ': ' + daysLeft;  
+        }  
+        var parts = [];  
+        if (movie.status && !(movie.status === 'Returning Series' && nextEpisodeText)) parts.push(tvStatusLabel(movie.status));  
+        if (totalSeasons > 0) parts.push(Lampa.Lang.translate('title_seasons') + ': ' + (currentSeason > 0 && currentSeason < totalSeasons ? currentSeason + '/' + totalSeasons : totalSeasons));  
+        if (totalEpisodes > 0) parts.push(Lampa.Lang.translate('title_episodes') + ': ' + (airedTotal > 0 && airedTotal < totalEpisodes ? airedTotal + '/' + totalEpisodes : totalEpisodes));  
+        return { parts: parts, nextEpisodeText: nextEpisodeText };  
+    }  
+    function collectInfo(movie, isTv) {  
+        var rel = movie.release_date || movie.first_air_date || '';  
+        var countries = (movie.production_countries || []).slice(0, 2).map(function (c) {  
+            var k = 'country_' + (c.iso_3166_1 || '').toLowerCase();  
+            var t = Lampa.Lang.translate(k);  
+            return (t && t !== k) ? t : (c.iso_3166_1 || c.name || '');  
+        }).filter(Boolean);  
+        var movieStatus = '';  
+        if (!isTv && movie.status) {  
+            if (movie.status.toLowerCase() === 'released') movieStatus = tvStatusLabel(movie.status);  
+            else movieStatus = join([tvStatusLabel(movie.status), movie.release_date && Lampa.Utils.parseTime(movie.release_date).short]);  
+        }  
+        return {  
+            year: rel.slice(0, 4),  
+            runtime: formatRuntime((movie.episode_run_time || [])[0] || movie.runtime || 0),  
+            countries: countries.join(', '),  
+            genres: getGenreLabels(movie, 2).join(', '),  
+            tmdb: parseFloat(movie.vote_average || 0),  
+            companies: (movie.production_companies || []).slice(0, 2).map(function (c) { return c.name; }).filter(Boolean).join(', '),  
+            budget: formatBudget(movie.budget),  
+            tv: isTv ? buildTvStatus(movie) : null,  
+            movieStatus: movieStatus  
+        };  
+    }  
+    function fetchImages(movie, isTv, callback) {  
+        var cacheKey = (isTv ? 'tv' : 'movie') + '_' + movie.id;  
+        if (imgCache[cacheKey] !== undefined) { callback(imgCache[cacheKey]); return; }  
+        var url = Lampa.TMDB.api((isTv ? 'tv' : 'movie') + '/' + movie.id + '/images?api_key=' + Lampa.TMDB.key() + '&language=ru&include_image_language=ru,null');  
+        network.silent(url, function (data) {  
+            if (Object.keys(imgCache).length > 200) imgCache = {};  
+            imgCache[cacheKey] = {  
+                logo: pickImage(data.logos, 'ru'),  
+                poster: pickImage(data.posters, null) || (movie.backdrop_path ? Lampa.TMDB.image('t/p/original' + movie.backdrop_path) : null)  
+            };  
+            callback(imgCache[cacheKey]);  
+        }, function () { callback({ logo: null, poster: null }); }, false, { cache: { life: 1440 } });  
+    }  
+    function pollEl(render, isActive, selector, extract, onFound, attempt) {  
+        if (!isActive() || attempt > 30) return;  
+        var el = render.find(selector);  
+        if (el.length) {  
+            var val = extract(el);  
+            if (val !== null && val !== undefined) onFound(val);  
+        } else {  
+            setTimeout(function () { pollEl(render, isActive, selector, extract, onFound, attempt + 1); }, 500);  
+        }  
+    }  
+    function extractRate(el) {  
+        var v = parseFloat(el.find('> div').eq(0).text().replace(',', '.'));  
+        return (!isNaN(v) && v > 0) ? v : null;  
+    }  
+    function extractText(el) {  
+        return el.first().text().trim() || null;  
+    }  
+    function pollDynamic(render, isActive, dyn, rebuild) {  
+        var jobs = [  
+            ['.rate--kp:not(.hide)', extractRate, 'kp'],  
+            ['.rate--imdb:not(.hide)', extractRate, 'imdb'],  
+            ['.full-start__pg:not(.hide)', extractText, 'pg'],  
+            ['.tag--quality', extractText, 'quality']  
+        ];  
+        jobs.forEach(function (job, i) {  
+            setTimeout(function () {  
+                pollEl(render, isActive, job[0], job[1], function (v) { dyn[job[2]] = v; rebuild(); }, 0);  
+            }, i === 3 ? 300 : 0);  
+        });  
     }  
     var styleEl = null;  
     function applyThemeStyle(gradientPercent) {  
@@ -139,67 +235,10 @@
                 '.fcu-row--title{margin-bottom:.15em;}' +  
                 '.fcu-title-text{font-size:2em;font-weight:600;line-height:1.15;text-shadow:0 2px 10px rgba(0,0,0,.9);}' +  
                 '.fcu-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
-                '.fcu-row--next-episode .fcu-badge{max-width:92%;white-space:normal;text-align:center;}' +  
+                '.fcu-row--next .fcu-badge{max-width:92%;white-space:normal;text-align:center;}' +  
                 'body.fcu--open .full-start-new__buttons{margin-top:.6em!important;order:99!important;}';  
         }  
         styleEl.textContent = css;  
-    }  
-    function pollEl(render, token, getToken, selector, extract, onFound, attempt) {  
-        if (getToken() !== token || attempt > 30) return;  
-        var el = render.find(selector);  
-        if (el.length) {  
-            var val = extract(el);  
-            if (val !== null && val !== undefined) onFound(val);  
-        } else {  
-            setTimeout(function () { pollEl(render, token, getToken, selector, extract, onFound, attempt + 1); }, 500);  
-        }  
-    }  
-    var extractRate = function (el) {  
-        var v = parseFloat(el.find('> div').eq(0).text().replace(',', '.'));  
-        return (!isNaN(v) && v > 0) ? v : null;  
-    };  
-    var extractText = function (el) { return el.first().text().trim() || null; };  
-    function buildTvStatus(movie) {  
-        var lastEpisode = movie.last_episode_to_air;  
-        var currentSeason = lastEpisode ? lastEpisode.season_number : 0;  
-        var totalSeasons = movie.number_of_seasons || 0;  
-        var totalEpisodes = movie.number_of_episodes || 0;  
-        var airedTotal = 0;  
-        if (movie.seasons && lastEpisode) {  
-            for (var si = 0; si < movie.seasons.length; si++) {  
-                var season = movie.seasons[si];  
-                if (season.season_number > 0 && season.season_number < currentSeason) airedTotal += season.episode_count || 0;  
-            }  
-            airedTotal += lastEpisode.episode_number || 0;  
-        }  
-        var hasNextEpisode = false;  
-        var nextEpisodeText = '';  
-        var nextEpisode = movie.next_episode_to_air;  
-        if (nextEpisode && nextEpisode.air_date) {  
-            var daysLeft = Math.ceil((Lampa.Utils.parseToDate(nextEpisode.air_date).getTime() - Date.now()) / 86400000);  
-            if (daysLeft > 0) {  
-                hasNextEpisode = true;  
-                nextEpisodeText = Lampa.Lang.translate('full_next_episode') + ': ' + Lampa.Utils.parseTime(nextEpisode.air_date).short + ' / ' + Lampa.Lang.translate('full_episode_days_left') + ': ' + daysLeft;  
-            }  
-        }  
-        var parts = [];  
-        if (movie.status && !(movie.status === 'Returning Series' && hasNextEpisode)) parts.push(tvStatusLabel(movie.status));  
-        if (totalSeasons > 0) parts.push(Lampa.Lang.translate('title_seasons') + ': ' + (currentSeason > 0 && currentSeason < totalSeasons ? currentSeason + '/' + totalSeasons : totalSeasons));  
-        if (totalEpisodes > 0) parts.push(Lampa.Lang.translate('title_episodes') + ': ' + (airedTotal > 0 && airedTotal < totalEpisodes ? airedTotal + '/' + totalEpisodes : totalEpisodes));  
-        return { parts: parts, hasNextEpisode: hasNextEpisode, nextEpisodeText: nextEpisodeText };  
-    }  
-    function fetchImages(movie, isTv, callback) {  
-        var cacheKey = (isTv ? 'tv' : 'movie') + '_' + movie.id;  
-        if (imgCache[cacheKey] !== undefined) { callback(imgCache[cacheKey]); return; }  
-        var url = Lampa.TMDB.api((isTv ? 'tv' : 'movie') + '/' + movie.id + '/images?api_key=' + Lampa.TMDB.key() + '&language=ru&include_image_language=ru,null');  
-        network.silent(url, function (data) {  
-            if (Object.keys(imgCache).length > 200) imgCache = {};  
-            imgCache[cacheKey] = {  
-                logo: pickLogo(data.logos),  
-                poster: pickPoster(data.posters) || (movie.backdrop_path ? Lampa.TMDB.image('t/p/original' + movie.backdrop_path) : null)  
-            };  
-            callback(imgCache[cacheKey]);  
-        }, function () { callback({ logo: null, poster: null }); }, false, { cache: { life: 1440 } });  
     }  
     var renderTimer = null;  
     var focusTimer = null;  
@@ -299,133 +338,76 @@
             if (e.type !== 'complite') return;  
             var fullComp = e.link;  
             var token = currentToken = {};  
+            var isActive = function () { return currentToken === token; };  
             $('body').addClass('fcu--open');  
             setTimeout(function () {  
-                if (currentToken !== token) return;  
+                if (!isActive()) return;  
                 var render = fullComp.render ? fullComp.render() : fullComp.activity.render();  
                 var right = render.find('.full-start-new__right');  
                 if (!right.length) return;  
                 var movie = (e.data && e.data.movie) || {};  
                 var isTv = !!movie.name;  
+                var info = collectInfo(movie, isTv);  
                 var posterImg = render.find('.full--poster')[0];  
                 if (posterImg) posterImg.classList.add('fcu-loading');  
                 var titleSpan = $('<span class="fcu-title-text"></span>');  
-                var rowTitle = $('<div class="fcu-row fcu-row--title"></div>').append(titleSpan);  
-                var rowTagline = $('<div class="fcu-row fcu-row--tagline"></div>');  
-                if (movie.tagline) rowTagline.append($('<span class="fcu-tagline"></span>').text(movie.tagline));  
-                var rowStatus = $('<div class="fcu-row fcu-row--status"></div>');  
-                var rowNextEpisode = $('<div class="fcu-row fcu-row--next-episode"></div>');  
-                if (isTv) {  
-                    var tv = buildTvStatus(movie);  
-                    if (tv.hasNextEpisode) rowNextEpisode.append($('<span class="fcu-badge"></span>').text(tv.nextEpisodeText));  
-                    if (tv.parts.length) rowStatus.append($('<span class="fcu-badge"></span>').text(tv.parts.join(' \u2022 ')));  
+                var dyn = { pg: '', quality: '', kp: 0, imdb: 0 };  
+                var dynBadge = badge('');  
+                function rebuildDyn() {  
+                    var parts = [dyn.pg, dyn.quality];  
+                    if (dyn.kp >= 1) parts.push(dyn.kp.toFixed(1) + ' KP');  
+                    if (dyn.imdb >= 1) parts.push(dyn.imdb.toFixed(1) + ' IMDB');  
+                    dynBadge.text(join(parts));  
+                    dynBadge.toggle(parts.length > 0);  
                 }  
-                var relise = (movie.release_date || movie.first_air_date || '') + '';  
-                var infoParts = [];  
-                if (relise) infoParts.push(relise.slice(0, 4));  
-                var runtimeRaw = (movie.episode_run_time || [])[0] || movie.runtime || 0;  
-                if (runtimeRaw > 0) infoParts.push(formatRuntime(runtimeRaw));  
-                var countries = (movie.production_countries || []).slice(0, 2).map(function (c) {  
-                    return Lampa.Lang.translate('country_' + (c.iso_3166_1 || '').toLowerCase()) || c.name;  
-                }).filter(Boolean);  
-                if (countries.length) infoParts.push(countries.join(', '));  
-                var metaParts = [];  
-                if (!isTv && movie.status && movie.status.toLowerCase() === 'released') metaParts.push(tvStatusLabel(movie.status));  
-                if (!isTv && movie.status && movie.status.toLowerCase() !== 'released') {  
-                    metaParts.push(tvStatusLabel(movie.status));  
-                    if (movie.release_date) metaParts.push(Lampa.Utils.parseTime(movie.release_date).short);  
-                }  
-                var currentQuality = null;  
-                var currentPg = null;  
-                var row4 = $('<div class="fcu-row fcu-row--info"></div>');  
-                var badgeInfo = $('<span class="fcu-badge"></span>');  
-                var badgeMeta = $('<span class="fcu-badge"></span>');  
-                row4.append(badgeInfo, badgeMeta);  
-                function rebuildRow4() {  
-                    var mParts = metaParts.slice();  
-                    if (currentPg) mParts.push(currentPg);  
-                    if (currentQuality) mParts.push(currentQuality);  
-                    badgeInfo.text(infoParts.join(' \u2022 '));  
-                    badgeInfo.toggle(infoParts.length > 0);  
-                    badgeMeta.text(mParts.join(' \u2022 '));  
-                    badgeMeta.toggle(mParts.length > 0);  
-                    row4.toggle(infoParts.length > 0 || mParts.length > 0);  
-                }  
-                rebuildRow4();  
-                var tmdbRating = parseFloat((movie.vote_average || 0) + '');  
-                var genreLabels = getGenreLabels(movie, 2);  
-                var currentKP = null;  
-                var currentImdb = null;  
-                var row5 = $('<div class="fcu-row fcu-row--rate"></div>');  
-                var badgeRate = $('<span class="fcu-badge"></span>');  
-                var badgeGenre = $('<span class="fcu-badge"></span>');  
-                row5.append(badgeRate, badgeGenre);  
-                function rebuildRow5() {  
-                    var rateParts = [];  
-                    if (tmdbRating >= 1) rateParts.push(tmdbRating.toFixed(1) + ' TMDB');  
-                    if (currentKP >= 1) rateParts.push(currentKP.toFixed(1) + ' KP');  
-                    if (currentImdb >= 1) rateParts.push(currentImdb.toFixed(1) + ' IMDB');  
-                    badgeRate.text(rateParts.join(' \u2022 '));  
-                    badgeRate.toggle(rateParts.length > 0);  
-                    badgeGenre.text(genreLabels.join(', '));  
-                    badgeGenre.toggle(genreLabels.length > 0);  
-                    row5.toggle(rateParts.length > 0 || genreLabels.length > 0);  
-                }  
-                rebuildRow5();  
-                var row6 = $('<div class="fcu-row fcu-row--prod"></div>');  
-                var companies = (movie.production_companies || []).slice(0, 2).map(function (c) { return c.name; }).filter(Boolean);  
-                if (companies.length) row6.append($('<span class="fcu-badge"></span>').text(companies.join(', ')));  
-                var budgetText = formatBudget(movie.budget);  
-                if (budgetText) row6.append($('<span class="fcu-badge"></span>').text('Бюджет ' + budgetText));  
-                var reactEl = buildReactionsEl(e.data && e.data.reactions);  
-                if (reactEl) row6.append(reactEl);  
+                var rows = [  
+                    row(titleSpan).addClass('fcu-row--title'),  
+                    movie.tagline && row($('<span class="fcu-tagline"></span>').text(movie.tagline)),  
+                    isTv && info.tv.parts.length && row(badge(join(info.tv.parts))),  
+                    isTv && info.tv.nextEpisodeText && row(badge(info.tv.nextEpisodeText)).addClass('fcu-row--next'),  
+                    row(badge(join([info.year, info.runtime, info.countries])), badge(info.movieStatus), dynBadge),  
+                    row(badge(join([info.tmdb >= 1 && info.tmdb.toFixed(1) + ' TMDB', info.genres]))),  
+                    row(info.companies && badge(info.companies), info.budget && badge('Бюджет ' + info.budget), buildReactionsEl(e.data && e.data.reactions))  
+                ];  
                 right.find('.fcu-row').remove();  
-                right.append(rowTitle, rowTagline, rowStatus, rowNextEpisode, row4, row5, row6, render.find('.full-start-new__buttons'));  
+                rows.forEach(function (r) { if (r) right.append(r); });  
+                right.append(render.find('.full-start-new__buttons'));  
                 requestAnimationFrame(function () {  
-                    if (currentToken !== token) return;  
+                    if (!isActive()) return;  
                     var posterHeight = render.find('.full-start-new__poster').outerHeight() || 0;  
                     var lift = Math.min((right.outerHeight() || 0) + 12, Math.max(posterHeight * 0.6, 0));  
                     right.css('margin-top', -lift + 'px');  
                     applyThemeStyle(posterHeight > 0 ? Math.min(78, Math.ceil((lift / posterHeight) * 100) + 12) : 32);  
                 });  
-                var getToken = function () { return currentToken; };  
-                pollEl(render, token, getToken, '.rate--kp:not(.hide)', extractRate, function (v) { currentKP = v; rebuildRow5(); }, 0);  
-                pollEl(render, token, getToken, '.rate--imdb:not(.hide)', extractRate, function (v) { currentImdb = v; rebuildRow5(); }, 0);  
-                pollEl(render, token, getToken, '.full-start__pg:not(.hide)', extractText, function (v) { currentPg = v; rebuildRow4(); }, 0);  
-                setTimeout(function () {  
-                    pollEl(render, token, getToken, '.tag--quality', extractText, function (v) { currentQuality = v; rebuildRow4(); }, 0);  
-                }, 300);  
+                pollDynamic(render, isActive, dyn, rebuildDyn);  
                 var revealPoster = function () {  
                     if (posterImg) posterImg.classList.remove('fcu-loading');  
                 };  
-                if (movie.id) {  
-                    var rawText = render.find('.full-start-new__title').text().trim();  
-                    var split = formatTitle(rawText);  
-                    if (split) titleSpan.append(document.createTextNode(split[0]), $('<br>'), document.createTextNode(split[1]));  
-                    else titleSpan.text(rawText);  
-                    var applyPoster = function (url, attempt) {  
-                        if (currentToken !== token || attempt > 20) {  
-                            if (attempt > 20) revealPoster();  
-                            return;  
-                        }  
-                        if (posterImg && posterImg.src) {  
-                            posterImg.onload = revealPoster;  
-                            posterImg.onerror = revealPoster;  
-                            posterImg.src = url;  
-                            setTimeout(revealPoster, 3000);  
-                        } else {  
-                            setTimeout(function () { applyPoster(url, attempt + 1); }, 200);  
-                        }  
-                    };  
-                    fetchImages(movie, isTv, function (cached) {  
-                        if (currentToken !== token) return;  
-                        if (cached.logo) titleSpan.html('<img class="fcu-logo" src="' + cached.logo + '" alt="">');  
-                        if (cached.poster) applyPoster(cached.poster, 0);  
-                        else revealPoster();  
-                    });  
-                } else {  
-                    revealPoster();  
-                }  
+                if (!movie.id) { revealPoster(); return; }  
+                var rawText = render.find('.full-start-new__title').text().trim();  
+                var split = formatTitle(rawText);  
+                if (split) titleSpan.append(document.createTextNode(split[0]), $('<br>'), document.createTextNode(split[1]));  
+                else titleSpan.text(rawText);  
+                var applyPoster = function (url, attempt) {  
+                    if (!isActive() || attempt > 20) {  
+                        if (attempt > 20) revealPoster();  
+                        return;  
+                    }  
+                    if (posterImg && posterImg.src) {  
+                        posterImg.onload = revealPoster;  
+                        posterImg.onerror = revealPoster;  
+                        posterImg.src = url;  
+                        setTimeout(revealPoster, 3000);  
+                    } else {  
+                        setTimeout(function () { applyPoster(url, attempt + 1); }, 200);  
+                    }  
+                };  
+                fetchImages(movie, isTv, function (cached) {  
+                    if (!isActive()) return;  
+                    if (cached.logo) titleSpan.html('<img class="fcu-logo" src="' + cached.logo + '" alt="">');  
+                    if (cached.poster) applyPoster(cached.poster, 0);  
+                    else revealPoster();  
+                });  
             }, 0);  
         });  
         Lampa.Listener.follow('activity', function (e) {  
@@ -446,11 +428,12 @@
             var token = {};  
             currentToken = token;  
             currentFullComp = fullComp;  
+            var isActive = function () { return currentToken === token; };  
             $('body').addClass('fcu--open').removeClass('fcu--scrolled');  
             if (!Lampa.Storage.field('card_interfice_cover')) $('body').removeClass('card--no-cover');  
             clearTimeout(fullTimer);  
             fullTimer = setTimeout(function () {  
-                if (currentToken !== token) return;  
+                if (!isActive()) return;  
                 var render = fullComp.render();  
                 var right = render.find('.full-start-new__right');  
                 var title = render.find('.full-start-new__title');  
@@ -458,76 +441,36 @@
                 if (!right.length || !title.length || !buttons.length) return;  
                 var movie = e.data.movie || {};  
                 var isTv = !!movie.first_air_date;  
-                var relDate = movie.release_date || movie.first_air_date || '';  
-                var year = relDate ? relDate.slice(0, 4) : '';  
-                var runtime = formatRuntime((movie.episode_run_time || [])[0] || movie.runtime || 0);  
-                var pg = render.find('.full-start__pg').not('.hide').text().trim();  
-                var countries = (movie.production_countries || []).slice(0, 2).map(function (c) {  
-                    var k = 'country_' + (c.iso_3166_1 || '').toLowerCase();  
-                    var t = Lampa.Lang.translate(k);  
-                    return (t && t !== k) ? t : (c.iso_3166_1 || '');  
-                }).filter(Boolean);  
-                var genreLabels = getGenreLabels(movie, 2);  
-                var tmdbRating = movie.vote_average ? parseFloat(movie.vote_average) : 0;  
-                var infoParts = [];  
-                if (year) infoParts.push(year);  
-                if (runtime) infoParts.push(runtime);  
-                if (countries.length) infoParts.push(countries.join(', '));  
-                if (genreLabels.length) infoParts.push(genreLabels.join(', '));  
-                if (pg) infoParts.push(pg);  
-                var currentKP = null;  
-                var currentQuality = null;  
-                var infoEl = $('<span class="fcu-badge"></span>');  
+                var info = collectInfo(movie, isTv);  
+                var dyn = { pg: render.find('.full-start__pg').not('.hide').text().trim(), quality: '', kp: 0, imdb: 0 };  
+                var infoBadge = badge('');  
                 function rebuildInfo() {  
-                    var parts = infoParts.slice();  
-                    if (currentKP !== null && currentKP >= 1) parts.push(currentKP.toFixed(1) + ' KP');  
-                    else if (tmdbRating >= 1) parts.push(tmdbRating.toFixed(1) + ' TMDB');  
-                    if (currentQuality) parts.push(currentQuality);  
-                    infoEl.text(parts.join(' \u2022 '));  
+                    var rating = dyn.kp >= 1 ? dyn.kp.toFixed(1) + ' KP' : (info.tmdb >= 1 ? info.tmdb.toFixed(1) + ' TMDB' : '');  
+                    infoBadge.text(join([info.year, info.runtime, info.countries, info.genres, dyn.pg, rating, dyn.quality]));  
                 }  
                 rebuildInfo();  
-                var getToken = function () { return currentToken; };  
-                pollEl(render, token, getToken, '.rate--kp:not(.hide)', extractRate, function (v) { currentKP = v; rebuildInfo(); }, 0);  
-                setTimeout(function () {  
-                    pollEl(render, token, getToken, '.tag--quality', extractText, function (v) { currentQuality = v; rebuildInfo(); }, 0);  
-                }, 300);  
-                var serialEl = null;  
-                if (isTv) {  
-                    var tv = buildTvStatus(movie);  
-                    var serialParts = tv.parts.slice();  
-                    if (tv.hasNextEpisode) serialParts.push(tv.nextEpisodeText);  
-                    if (serialParts.length) serialEl = $('<span class="fcu-badge"></span>').text(serialParts.join(' \u2022 '));  
-                }  
-                var movieStatusEl = null;  
-                if (!isTv) {  
-                    var movieStatus = movie.status || '';  
-                    if (movieStatus && movieStatus.toLowerCase() !== 'released') {  
-                        var movieParts = [tvStatusLabel(movieStatus)];  
-                        if (movie.release_date) movieParts.push(Lampa.Utils.parseTime(movie.release_date).short);  
-                        movieStatusEl = $('<span class="fcu-badge"></span>').text(movieParts.join(' \u2022 '));  
-                    }  
-                }  
-                var reactEl = buildReactionsEl(e.data && e.data.reactions);  
+                pollDynamic(render, isActive, dyn, rebuildInfo);  
                 var main = $('<div class="fcu-main"></div>');  
                 main.append(title);  
-                if (isTv && serialEl) main.append($('<div class="fcu-center-row"></div>').append(serialEl));  
-                else if (!isTv && movieStatusEl) main.append($('<div class="fcu-center-row"></div>').append(movieStatusEl));  
-                main.append($('<div class="fcu-center-row"></div>').append(infoEl));  
+                var statusText = isTv ? join(info.tv.parts.concat(info.tv.nextEpisodeText ? [info.tv.nextEpisodeText] : [])) : (info.movieStatus !== tvStatusLabel(movie.status || '') ? info.movieStatus : '');  
+                var statusRow = row(statusText && badge(statusText));  
+                if (statusRow) main.append(statusRow);  
+                main.append(row(infoBadge));  
                 main.append(buttons);  
                 right.find('.fcu-main, .fcu-reactions-badge, .fcu-poster-fallback').remove();  
                 right.append(main);  
+                var reactEl = buildReactionsEl(e.data && e.data.reactions);  
                 if (reactEl) right.append(reactEl);  
                 if (!movie.backdrop_path && movie.poster_path)  
                     right.prepend($('<img class="fcu-poster-fallback">').attr('src', Lampa.TMDB.image('t/p/original' + movie.poster_path)));  
                 if (movie.id) {  
-                    var titleText = title.text().trim();  
-                    var split = formatTitle(titleText);  
+                    var split = formatTitle(title.text().trim());  
                     if (split) {  
                         title.html(escapeHtml(split[0]) + '<br>' + escapeHtml(split[1]));  
                         title.addClass('fcu-title-split');  
                     }  
                     fetchImages(movie, isTv, function (cached) {  
-                        if (currentToken !== token) return;  
+                        if (!isActive()) return;  
                         if (cached.logo) {  
                             title.html('<img class="fcu-logo" src="' + cached.logo + '" alt="">');  
                             title.removeClass('fcu-title-split');  
