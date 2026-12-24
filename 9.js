@@ -48,7 +48,7 @@
     }  
     function pickImage(list, lang) {  
         var filtered = (list || []).filter(function (p) {  
-            return p.file_path && p.file_path.slice(-4) !== '.svg' && p.iso_639_1 === lang;  
+            return p.file_path && p.file_path.slice(-4) !== '.svg' && (lang === null ? p.iso_639_1 === null : p.iso_639_1 === lang);  
         }).sort(function (a, b) { return (b.vote_average || 0) - (a.vote_average || 0); });  
         return filtered.length ? Lampa.TMDB.image('t/p/original' + filtered[0].file_path) : null;  
     }  
@@ -57,7 +57,7 @@
         if (imgCache[cacheKey] !== undefined) { cb(imgCache[cacheKey]); return; }  
         var url = Lampa.TMDB.api(mediaType + '/' + id + '/images?api_key=' + Lampa.TMDB.key() + '&language=ru&include_image_language=ru,null');  
         network.silent(url, function (data) {  
-            cacheSet(cacheKey, { logo: pickImage(data.logos, 'ru'), poster: pickImage(data.posters, null) });  
+            cacheSet(cacheKey, { logo: pickImage(data.logos, 'ru'), poster: pickImage(data.posters, 'ru') || pickImage(data.posters, null) });  
             cb(imgCache[cacheKey]);  
         }, function () { cb(null); }, false, { cache: { life: 1440 } });  
     }  
@@ -143,8 +143,38 @@
         });  
         return out;  
     }  
-    function removeMetadataRows(render) {  
-        render.find('[class*="metadata"], [class*="mood"]').remove();  
+    function countryNames(movie, max) {  
+        var parsed = Lampa.TMDB.parseCountries(movie) || [];  
+        return parsed.slice(0, max || 2);  
+    }  
+    function removeMetadataRows(render, isActive, attempt) {  
+        var titles = [Lampa.Lang.translate('title_metadata'), Lampa.Lang.translate('title_moods')];  
+        var removed = false;  
+        render.find('.items-line').each(function () {  
+            var t = $(this).find('.items-line__title').first().text().trim();  
+            if (titles.indexOf(t) !== -1) { $(this).remove(); removed = true; }  
+        });  
+        if (!removed && isActive() && (attempt || 0) < 10) {  
+            setTimeout(function () { removeMetadataRows(render, isActive, (attempt || 0) + 1); }, 400);  
+        }  
+    }  
+    function replacePosterWhenReady(posterImg, newSrc, isActive, attempt) {  
+        if (!isActive() || (attempt || 0) > 40) return;  
+        var cur = posterImg.getAttribute('src');  
+        if (cur && cur.indexOf('img_broken') === -1) {  
+            var preloader = new Image();  
+            preloader.onload = function () {  
+                if (!isActive()) return;  
+                posterImg.src = newSrc;  
+                posterImg.classList.remove('fcm-loading');  
+            };  
+            preloader.onerror = function () { posterImg.classList.remove('fcm-loading'); };  
+            preloader.src = newSrc;  
+        } else if (cur) {  
+            posterImg.classList.remove('fcm-loading');  
+        } else {  
+            setTimeout(function () { replacePosterWhenReady(posterImg, newSrc, isActive, (attempt || 0) + 1); }, 300);  
+        }  
     }  
     var styleEl = null;  
     function applyStyle() {  
@@ -158,21 +188,21 @@
             'body.fcm--open .full-start-new__poster::after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;height:32%!important;background:linear-gradient(to bottom,rgba(' + rgb + ',0) 0%,rgba(' + rgb + ',1) 100%)!important;pointer-events:none!important;z-index:1!important;}' +  
             'body.fcm--open .full-start-new__right{position:relative!important;z-index:2!important;border-radius:0!important;background:transparent!important;padding-top:0.4em!important;display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;}' +  
             'body.fcm--open .full-start-new__right>*:not(.fcm-row):not(.full-start-new__buttons){display:none!important;}' +  
-            '.fcm-row{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.25em;}' +  
+            '.fcm-row{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.3em;}' +  
             '.fcm-row:empty{display:none;}' +  
             '.fcm-row--title{margin-bottom:.1em;}' +  
             '.fcm-title-text{font-size:2em;font-weight:600;line-height:1.15;text-shadow:0 2px 10px rgba(0,0,0,.9);}' +  
             '.fcm-logo{max-width:16em;max-height:4.5em;object-fit:contain;}' +  
-            '.fcm-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
-            '.fcm-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;font-size:1em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.1em;box-sizing:border-box;}' +  
+            '.fcm-tagline{font-size:1.3em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
+            '.fcm-badge{display:inline-flex;align-items:center;min-height:1.7em;padding:.1em .6em;background:rgba(255,255,255,.08);color:#fff;font-size:1.3em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
             '.fcm-row--status .fcm-badge,.fcm-row--next .fcm-badge{max-width:92%;white-space:normal;text-align:center;}' +  
             '.fcm-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
-            'body.fcm--open .full-start-new__buttons{margin-top:.4em!important;order:99!important;}' +  
-            'body.fcm--open [class*="metadata"],body.fcm--open [class*="mood"]{display:none!important;}' +  
+            'body.fcm--open .full-start-new__buttons{margin-top:.5em!important;order:99!important;}' +  
+            'body.true--mobile.fcm--open .full-start-new__buttons{position:fixed!important;left:0!important;right:0!important;bottom:7em!important;z-index:12!important;display:flex!important;justify-content:center!important;padding:0 1.5em!important;}' +  
+            'body.true--mobile.fcm--open .full-start-new__right{padding-bottom:5em!important;}' +  
             'body.fcm--open .full-descr__left{margin-left:auto!important;margin-right:auto!important;text-align:center!important;}' +  
             'body.fcm--open .full-descr__details{justify-content:center!important;}' +  
-            'body.fcm--open .full-descr__tags{justify-content:center!important;}' +  
-            'body.fsc--open [class*="metadata"],body.fsc--open [class*="mood"]{display:none!important;}';  
+            'body.fcm--open .full-descr__tags{justify-content:center!important;}';  
         if (!styleEl) {  
             styleEl = document.createElement('style');  
             document.head.appendChild(styleEl);  
@@ -200,7 +230,7 @@
                 if (!isActive()) return;  
                 var right = render.find('.full-start-new__right');  
                 if (!right.length) return;  
-                removeMetadataRows(render);  
+                removeMetadataRows(render, isActive, 0);  
                 var movie = (e.data && e.data.movie) || {};  
                 var isTv = !!movie.name;  
                 var mediaType = isTv ? 'tv' : 'movie';  
@@ -231,7 +261,7 @@
                 if (year) metaParts.push(year);  
                 var runtime = formatRuntime(movie.runtime || (movie.episode_run_time && movie.episode_run_time[0]));  
                 if (runtime) metaParts.push(runtime);  
-                var countries = names(movie.production_countries, 2);  
+                var countries = countryNames(movie, 2);  
                 if (countries.length) metaParts.push(countries.join(' • '));  
                 if (metaParts.length) rowMeta.append($('<span class="fcm-badge"></span>').text(metaParts.join(' • ')));  
                 var pgQualityBadge = $('<span class="fcm-badge"></span>').hide();  
@@ -256,10 +286,10 @@
                 var ratings = {};  
                 var updateRatings = function () {  
                     var parts = [];  
-                    if (ratings.imdb) parts.push('IMDB ' + ratings.imdb);  
-                    if (ratings.kp) parts.push('KP ' + ratings.kp);  
+                    if (ratings.imdb) parts.push(ratings.imdb + ' IMDB');  
+                    if (ratings.kp) parts.push(ratings.kp + ' KP');  
                     var tmdb = parseFloat(movie.vote_average || 0);  
-                    if (tmdb > 0) parts.push('TMDB ' + tmdb.toFixed(1));  
+                    if (tmdb > 0) parts.push(tmdb.toFixed(1) + ' TMDB');  
                     if (parts.length) ratingsBadge.text(parts.join(' • ')).show();  
                 };  
                 updateRatings();  
@@ -289,16 +319,7 @@
                         }  
                         if (posterImg) {  
                             if (cached && cached.poster) {  
-                                var preloader = new Image();  
-                                preloader.onload = function () {  
-                                    if (!isActive()) return;  
-                                    posterImg.src = cached.poster;  
-                                    posterImg.classList.remove('fcm-loading');  
-                                };  
-                                preloader.onerror = function () {  
-                                    posterImg.classList.remove('fcm-loading');  
-                                };  
-                                preloader.src = cached.poster;  
+                                replacePosterWhenReady(posterImg, cached.poster, isActive, 0);  
                             } else {  
                                 posterImg.classList.remove('fcm-loading');  
                             }  
@@ -321,11 +342,11 @@
             'body.fsc--open .full-start-new__left{display:none!important}' +  
             'body.fsc--open .full-start-new__right{display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;}' +  
             'body.fsc--open .full-start-new__right>*:not(.fsc-row):not(.full-start-new__buttons){display:none!important;}' +  
-            '.fsc-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.35em;}' +  
+            '.fsc-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.4em;}' +  
             '.fsc-row:empty{display:none;}' +  
             '.fsc-title-split{font-size:.85em;line-height:1.2;}' +  
             '.fsc-logo{max-width:20em;max-height:6em;object-fit:contain;}' +  
-            '.fsc-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;font-size:1.05em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
+            '.fsc-badge{display:inline-flex;align-items:center;min-height:1.7em;padding:.1em .6em;background:rgba(255,255,255,.08);color:#fff;font-size:1.3em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.15em;box-sizing:border-box;}' +  
             '.fsc-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
             '.fsc-poster-fallback{max-width:14em;border-radius:.5em;margin-bottom:.5em;}' +  
             'body.fsc--open .full-start-new__buttons{margin-top:.6em!important;order:99!important;}' +  
@@ -343,7 +364,7 @@
                 var render = fullComp.render ? fullComp.render() : fullComp.activity.render();  
                 var right = render.find('.full-start-new__right');  
                 if (!right.length) return;  
-                removeMetadataRows(render);  
+                removeMetadataRows(render, isActive, 0);  
                 var movie = (e.data && e.data.movie) || {};  
                 var isTv = !!movie.first_air_date;  
                 var mediaType = isTv ? 'tv' : 'movie';  
@@ -364,7 +385,7 @@
                 if (year) metaParts.push(year);  
                 var runtime = formatRuntime(movie.runtime || (movie.episode_run_time && movie.episode_run_time[0]));  
                 if (runtime) metaParts.push(runtime);  
-                var countries = names(movie.production_countries, 2);  
+                var countries = countryNames(movie, 2);  
                 if (countries.length) metaParts.push(countries.join(' • '));  
                 if (metaParts.length) rowMeta.append($('<span class="fsc-badge"></span>').text(metaParts.join(' • ')));  
                 var rowRatings = $('<div class="fsc-row fsc-row--ratings"></div>');  
@@ -373,10 +394,10 @@
                 var ratings = {};  
                 var updateRatings = function () {  
                     var parts = [];  
-                    if (ratings.imdb) parts.push('IMDB ' + ratings.imdb);  
-                    if (ratings.kp) parts.push('KP ' + ratings.kp);  
+                    if (ratings.imdb) parts.push(ratings.imdb + ' IMDB');  
+                    if (ratings.kp) parts.push(ratings.kp + ' KP');  
                     var tmdb = parseFloat(movie.vote_average || 0);  
-                    if (tmdb > 0) parts.push('TMDB ' + tmdb.toFixed(1));  
+                    if (tmdb > 0) parts.push(tmdb.toFixed(1) + ' TMDB');  
                     if (parts.length) ratingsBadge.text(parts.join(' • ')).show();  
                 };  
                 updateRatings();  
