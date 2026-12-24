@@ -1,7 +1,6 @@
 (function () {  
     if (window.fullCardUnified) return;  
     window.fullCardUnified = true;  
-    var imgCache = {};  
     var network = new Lampa.Reguest();  
     var isTvScreen = Lampa.Platform.screen('tv');  
     var FORMAT_PATTERNS = [': ', ' - ', ' \u2013', ' \u2014'];  
@@ -144,27 +143,13 @@
         };  
     }  
     function fetchImages(movie, isTv, callback) {  
-        var cacheKey = (isTv ? 'tv' : 'movie') + '_' + movie.id;  
-        if (imgCache[cacheKey] !== undefined) { callback(imgCache[cacheKey]); return; }  
         var url = Lampa.TMDB.api((isTv ? 'tv' : 'movie') + '/' + movie.id + '/images?api_key=' + Lampa.TMDB.key() + '&language=ru&include_image_language=ru,null');  
         network.silent(url, function (data) {  
-            if (Object.keys(imgCache).length > 200) imgCache = {};  
-            imgCache[cacheKey] = {  
+            callback({  
                 logo: pickImage(data.logos, 'ru'),  
                 poster: pickImage(data.posters, null) || (movie.backdrop_path ? Lampa.TMDB.image('t/p/original' + movie.backdrop_path) : null)  
-            };  
-            callback(imgCache[cacheKey]);  
+            });  
         }, function () { callback({ logo: null, poster: null }); }, false, { cache: { life: 1440 } });  
-    }  
-    function pollEl(render, isActive, selector, extract, onFound, attempt) {  
-        if (!isActive() || attempt > 30) return;  
-        var el = render.find(selector);  
-        if (el.length) {  
-            var val = extract(el);  
-            if (val !== null && val !== undefined) onFound(val);  
-        } else {  
-            setTimeout(function () { pollEl(render, isActive, selector, extract, onFound, attempt + 1); }, 500);  
-        }  
     }  
     function extractRate(el) {  
         var v = parseFloat(el.find('> div').eq(0).text().replace(',', '.'));  
@@ -173,18 +158,61 @@
     function extractText(el) {  
         return el.first().text().trim() || null;  
     }  
-    function pollDynamic(render, isActive, dyn, rebuild) {  
-        var jobs = [  
-            ['.rate--kp:not(.hide)', extractRate, 'kp'],  
-            ['.rate--imdb:not(.hide)', extractRate, 'imdb'],  
-            ['.full-start__pg:not(.hide)', extractText, 'pg'],  
-            ['.tag--quality', extractText, 'quality']  
-        ];  
-        jobs.forEach(function (job, i) {  
-            setTimeout(function () {  
-                pollEl(render, isActive, job[0], job[1], function (v) { dyn[job[2]] = v; rebuild(); }, 0);  
-            }, i === 3 ? 300 : 0);  
-        });  
+    var DYN_JOBS = [  
+        ['.rate--kp:not(.hide)', extractRate, 'kp'],  
+        ['.rate--imdb:not(.hide)', extractRate, 'imdb'],  
+        ['.full-start__pg:not(.hide)', extractText, 'pg'],  
+        ['.tag--quality', extractText, 'quality']  
+    ];  
+    function watchDynamic(render, isActive, dyn, rebuild) {  
+        var pending = {};  
+        DYN_JOBS.forEach(function (job) { pending[job[0]] = job; });  
+        function scan() {  
+            for (var sel in pending) {  
+                var el = render.find(sel);  
+                if (el.length) {  
+                    var val = pending[sel][1](el);  
+                    delete pending[sel];  
+                    if (val !== null && val !== undefined) {  
+                        dyn[pending_key(val, sel)] = val;  
+                        rebuild();  
+                    }  
+                }  
+            }  
+            function pending_key(v, s) {  
+                for (var i = 0; i < DYN_JOBS.length; i++) if (DYN_JOBS[i][0] === s) return DYN_JOBS[i][2];  
+                return '';  
+            }  
+            var left = 0;  
+            for (var k in pending) left++;  
+            if (!left && observer) observer.disconnect();  
+        }  
+        var observer = null;  
+        if (typeof MutationObserver !== 'undefined' && render[0]) {  
+            observer = new MutationObserver(function () {  
+                if (!isActive()) { observer.disconnect(); return; }  
+                scan();  
+            });  
+            observer.observe(render[0], { childList: true, subtree: true });  
+        }  
+        scan();  
+        var tries = 0;  
+        var fallback = setInterval(function () {  
+            var left = 0;  
+            for (var k in pending) left++;  
+            if (!isActive() || !left || ++tries > 30) {  
+                clearInterval(fallback);  
+                if (observer) observer.disconnect();  
+                return;  
+            }  
+            scan();  
+        }, 500);  
+        return {  
+            disconnect: function () {  
+                clearInterval(fallback);  
+                if (observer) observer.disconnect();  
+            }  
+        };  
     }  
     var styleEl = null;  
     function applyThemeStyle(gradientPercent) {  
@@ -326,101 +354,20 @@
             Lampa.Controller.collectionFocus(saved || firstBtn[0], cont);  
         }, 50);  
     }  
-    function initMobile() {  
-        window.lampa_settings = window.lampa_settings || {};  
-        window.lampa_settings.blur_poster = false;  
+    function initCard() {  
+        if (!isTvScreen) {  
+            window.lampa_settings = window.lampa_settings || {};  
+            window.lampa_settings.blur_poster = false;  
+        }  
         applyThemeStyle(32);  
-        Lampa.Storage.listener.follow('change', function (event) {  
-            if (event.name === 'black_style' || event.name === 'cub_theme') applyThemeStyle(32);  
-        });  
-        var currentToken = null;  
-        Lampa.Listener.follow('full', function (e) {  
-            if (e.type !== 'complite') return;  
-            var fullComp = e.link;  
-            var token = currentToken = {};  
-            var isActive = function () { return currentToken === token; };  
-            $('body').addClass('fcu--open');  
-            setTimeout(function () {  
-                if (!isActive()) return;  
-                var render = fullComp.render ? fullComp.render() : fullComp.activity.render();  
-                var right = render.find('.full-start-new__right');  
-                if (!right.length) return;  
-                var movie = (e.data && e.data.movie) || {};  
-                var isTv = !!movie.name;  
-                var info = collectInfo(movie, isTv);  
-                var posterImg = render.find('.full--poster')[0];  
-                if (posterImg) posterImg.classList.add('fcu-loading');  
-                var titleSpan = $('<span class="fcu-title-text"></span>');  
-                var dyn = { pg: '', quality: '', kp: 0, imdb: 0 };  
-                var dynBadge = badge('');  
-                function rebuildDyn() {  
-                    var parts = [dyn.pg, dyn.quality];  
-                    if (dyn.kp >= 1) parts.push(dyn.kp.toFixed(1) + ' KP');  
-                    if (dyn.imdb >= 1) parts.push(dyn.imdb.toFixed(1) + ' IMDB');  
-                    dynBadge.text(join(parts));  
-                    dynBadge.toggle(parts.length > 0);  
-                }  
-                var rows = [  
-                    row(titleSpan).addClass('fcu-row--title'),  
-                    movie.tagline && row($('<span class="fcu-tagline"></span>').text(movie.tagline)),  
-                    isTv && info.tv.parts.length && row(badge(join(info.tv.parts))),  
-                    isTv && info.tv.nextEpisodeText && row(badge(info.tv.nextEpisodeText)).addClass('fcu-row--next'),  
-                    row(badge(join([info.year, info.runtime, info.countries])), badge(info.movieStatus), dynBadge),  
-                    row(badge(join([info.tmdb >= 1 && info.tmdb.toFixed(1) + ' TMDB', info.genres]))),  
-                    row(info.companies && badge(info.companies), info.budget && badge('Бюджет ' + info.budget), buildReactionsEl(e.data && e.data.reactions))  
-                ];  
-                right.find('.fcu-row').remove();  
-                rows.forEach(function (r) { if (r) right.append(r); });  
-                right.append(render.find('.full-start-new__buttons'));  
-                requestAnimationFrame(function () {  
-                    if (!isActive()) return;  
-                    var posterHeight = render.find('.full-start-new__poster').outerHeight() || 0;  
-                    var lift = Math.min((right.outerHeight() || 0) + 12, Math.max(posterHeight * 0.6, 0));  
-                    right.css('margin-top', -lift + 'px');  
-                    applyThemeStyle(posterHeight > 0 ? Math.min(78, Math.ceil((lift / posterHeight) * 100) + 12) : 32);  
-                });  
-                pollDynamic(render, isActive, dyn, rebuildDyn);  
-                var revealPoster = function () {  
-                    if (posterImg) posterImg.classList.remove('fcu-loading');  
-                };  
-                if (!movie.id) { revealPoster(); return; }  
-                var rawText = render.find('.full-start-new__title').text().trim();  
-                var split = formatTitle(rawText);  
-                if (split) titleSpan.append(document.createTextNode(split[0]), $('<br>'), document.createTextNode(split[1]));  
-                else titleSpan.text(rawText);  
-                var applyPoster = function (url, attempt) {  
-                    if (!isActive() || attempt > 20) {  
-                        if (attempt > 20) revealPoster();  
-                        return;  
-                    }  
-                    if (posterImg && posterImg.src) {  
-                        posterImg.onload = revealPoster;  
-                        posterImg.onerror = revealPoster;  
-                        posterImg.src = url;  
-                        setTimeout(revealPoster, 3000);  
-                    } else {  
-                        setTimeout(function () { applyPoster(url, attempt + 1); }, 200);  
-                    }  
-                };  
-                fetchImages(movie, isTv, function (cached) {  
-                    if (!isActive()) return;  
-                    if (cached.logo) titleSpan.html('<img class="fcu-logo" src="' + cached.logo + '" alt="">');  
-                    if (cached.poster) applyPoster(cached.poster, 0);  
-                    else revealPoster();  
-                });  
-            }, 0);  
-        });  
-        Lampa.Listener.follow('activity', function (e) {  
-            if (e.type === 'destroy' && e.component === 'full') {  
-                currentToken = null;  
-                $('body').removeClass('fcu--open');  
-            }  
-        });  
-    }  
-    function initTv() {  
-        applyThemeStyle();  
+        if (!isTvScreen) {  
+            Lampa.Storage.listener.follow('change', function (event) {  
+                if (event.name === 'black_style' || event.name === 'cub_theme') applyThemeStyle(32);  
+            });  
+        }  
         var currentToken = null;  
         var currentFullComp = null;  
+        var currentWatcher = null;  
         var fullTimer;  
         Lampa.Listener.follow('full', function (e) {  
             if (e.type !== 'complite') return;  
@@ -430,54 +377,124 @@
             currentFullComp = fullComp;  
             var isActive = function () { return currentToken === token; };  
             $('body').addClass('fcu--open').removeClass('fcu--scrolled');  
-            if (!Lampa.Storage.field('card_interfice_cover')) $('body').removeClass('card--no-cover');  
+            if (isTvScreen && !Lampa.Storage.field('card_interfice_cover')) $('body').removeClass('card--no-cover');  
             clearTimeout(fullTimer);  
             fullTimer = setTimeout(function () {  
                 if (!isActive()) return;  
-                var render = fullComp.render();  
+                var render = fullComp.render ? fullComp.render() : fullComp.activity.render();  
                 var right = render.find('.full-start-new__right');  
-                var title = render.find('.full-start-new__title');  
                 var buttons = render.find('.full-start-new__buttons');  
-                if (!right.length || !title.length || !buttons.length) return;  
-                var movie = e.data.movie || {};  
-                var isTv = !!movie.first_air_date;  
+                if (!right.length || !buttons.length) return;  
+                var movie = (e.data && e.data.movie) || {};  
+                var isTv = !!(movie.name || movie.first_air_date);  
                 var info = collectInfo(movie, isTv);  
-                var dyn = { pg: render.find('.full-start__pg').not('.hide').text().trim(), quality: '', kp: 0, imdb: 0 };  
-                var infoBadge = badge('');  
-                function rebuildInfo() {  
-                    var rating = dyn.kp >= 1 ? dyn.kp.toFixed(1) + ' KP' : (info.tmdb >= 1 ? info.tmdb.toFixed(1) + ' TMDB' : '');  
-                    infoBadge.text(join([info.year, info.runtime, info.countries, info.genres, dyn.pg, rating, dyn.quality]));  
-                }  
-                rebuildInfo();  
-                pollDynamic(render, isActive, dyn, rebuildInfo);  
-                var main = $('<div class="fcu-main"></div>');  
-                main.append(title);  
-                var statusText = isTv ? join(info.tv.parts.concat(info.tv.nextEpisodeText ? [info.tv.nextEpisodeText] : [])) : (info.movieStatus !== tvStatusLabel(movie.status || '') ? info.movieStatus : '');  
-                var statusRow = row(statusText && badge(statusText));  
-                if (statusRow) main.append(statusRow);  
-                main.append(row(infoBadge));  
-                main.append(buttons);  
-                right.find('.fcu-main, .fcu-reactions-badge, .fcu-poster-fallback').remove();  
-                right.append(main);  
-                var reactEl = buildReactionsEl(e.data && e.data.reactions);  
-                if (reactEl) right.append(reactEl);  
-                if (!movie.backdrop_path && movie.poster_path)  
-                    right.prepend($('<img class="fcu-poster-fallback">').attr('src', Lampa.TMDB.image('t/p/original' + movie.poster_path)));  
-                if (movie.id) {  
-                    var split = formatTitle(title.text().trim());  
-                    if (split) {  
-                        title.html(escapeHtml(split[0]) + '<br>' + escapeHtml(split[1]));  
-                        title.addClass('fcu-title-split');  
+                var dyn = { pg: '', quality: '', kp: 0, imdb: 0 };  
+                var dynBadge = badge('');  
+                function rebuildDyn() {  
+                    var parts;  
+                    if (isTvScreen) {  
+                        var rating = dyn.kp >= 1 ? dyn.kp.toFixed(1) + ' KP' : (info.tmdb >= 1 ? info.tmdb.toFixed(1) + ' TMDB' : '');  
+                        parts = [info.year, info.runtime, info.countries, info.genres, dyn.pg, rating, dyn.quality];  
+                    } else {  
+                        parts = [dyn.pg, dyn.quality];  
+                        if (dyn.kp >= 1) parts.push(dyn.kp.toFixed(1) + ' KP');  
+                        if (dyn.imdb >= 1) parts.push(dyn.imdb.toFixed(1) + ' IMDB');  
                     }  
-                    fetchImages(movie, isTv, function (cached) {  
+                    dynBadge.text(join(parts));  
+                    dynBadge.toggle(parts.length > 0);  
+                }  
+                if (isTvScreen) dyn.pg = render.find('.full-start__pg').not('.hide').text().trim();  
+                rebuildDyn();  
+                if (currentWatcher) currentWatcher.disconnect();  
+                currentWatcher = watchDynamic(render, isActive, dyn, rebuildDyn);  
+                var reactEl = buildReactionsEl(e.data && e.data.reactions);  
+                var titleEl;  
+                if (isTvScreen) {  
+                    titleEl = render.find('.full-start-new__title');  
+                    if (!titleEl.length) return;  
+                    var main = $('<div class="fcu-main"></div>');  
+                    main.append(titleEl);  
+                    var statusText = isTv ? join(info.tv.parts.concat(info.tv.nextEpisodeText ? [info.tv.nextEpisodeText] : [])) : (info.movieStatus !== tvStatusLabel(movie.status || '') ? info.movieStatus : '');  
+                    var statusRow = row(statusText && badge(statusText));  
+                    if (statusRow) main.append(statusRow);  
+                    main.append(row(dynBadge));  
+                    main.append(buttons);  
+                    right.find('.fcu-main, .fcu-reactions-badge, .fcu-poster-fallback').remove();  
+                    right.append(main);  
+                    if (reactEl) right.append(reactEl);  
+                    if (!movie.backdrop_path && movie.poster_path)  
+                        right.prepend($('<img class="fcu-poster-fallback">').attr('src', Lampa.TMDB.image('t/p/original' + movie.poster_path)));  
+                } else {  
+                    var posterImg = render.find('.full--poster')[0];  
+                    if (posterImg) posterImg.classList.add('fcu-loading');  
+                    titleEl = $('<span class="fcu-title-text"></span>');  
+                    var rows = [  
+                        row(titleEl).addClass('fcu-row--title'),  
+                        movie.tagline && row($('<span class="fcu-tagline"></span>').text(movie.tagline)),  
+                        isTv && info.tv.parts.length && row(badge(join(info.tv.parts))),  
+                        isTv && info.tv.nextEpisodeText && row(badge(info.tv.nextEpisodeText)).addClass('fcu-row--next'),  
+                        row(badge(join([info.year, info.runtime, info.countries])), badge(info.movieStatus), dynBadge),  
+                        row(badge(join([info.tmdb >= 1 && info.tmdb.toFixed(1) + ' TMDB', info.genres]))),  
+                        row(info.companies && badge(info.companies), info.budget && badge('Бюджет ' + info.budget), reactEl)  
+                    ];  
+                    right.find('.fcu-row').remove();  
+                    rows.forEach(function (r) { if (r) right.append(r); });  
+                    right.append(buttons);  
+                    requestAnimationFrame(function () {  
                         if (!isActive()) return;  
-                        if (cached.logo) {  
-                            title.html('<img class="fcu-logo" src="' + cached.logo + '" alt="">');  
-                            title.removeClass('fcu-title-split');  
-                        }  
+                        var posterHeight = render.find('.full-start-new__poster').outerHeight() || 0;  
+                        var lift = Math.min((right.outerHeight() || 0) + 12, Math.max(posterHeight * 0.6, 0));  
+                        right.css('margin-top', -lift + 'px');  
+                        applyThemeStyle(posterHeight > 0 ? Math.min(78, Math.ceil((lift / posterHeight) * 100) + 12) : 32);  
                     });  
                 }  
-                if (fullComp.scroll && !fullComp.scroll._fcuWrapped) {  
+                if (!movie.id) {  
+                    if (!isTvScreen) {  
+                        var pi = render.find('.full--poster')[0];  
+                        if (pi) pi.classList.remove('fcu-loading');  
+                    }  
+                    return;  
+                }  
+                var titleText = titleEl.text().trim();  
+                var split = formatTitle(titleText);  
+                if (isTvScreen) {  
+                    if (split) {  
+                        titleEl.html(escapeHtml(split[0]) + '<br>' + escapeHtml(split[1]));  
+                        titleEl.addClass('fcu-title-split');  
+                    }  
+                } else {  
+                    if (split) titleEl.append(document.createTextNode(split[0]), $('<br>'), document.createTextNode(split[1]));  
+                    else titleEl.text(titleText);  
+                }  
+                fetchImages(movie, isTv, function (images) {  
+                    if (!isActive()) return;  
+                    if (images.logo) {  
+                        titleEl.html('<img class="fcu-logo" src="' + images.logo + '" alt="">');  
+                        if (isTvScreen) titleEl.removeClass('fcu-title-split');  
+                    }  
+                    if (!isTvScreen) {  
+                        var posterImg = render.find('.full--poster')[0];  
+                        var reveal = function () { if (posterImg) posterImg.classList.remove('fcu-loading'); };  
+                        if (!images.poster) { reveal(); return; }  
+                        var attempt = 0;  
+                        var applyPoster = function () {  
+                            if (!isActive() || ++attempt > 20) {  
+                                if (attempt > 20) reveal();  
+                                return;  
+                            }  
+                            if (posterImg && posterImg.src) {  
+                                posterImg.onload = reveal;  
+                                posterImg.onerror = reveal;  
+                                posterImg.src = images.poster;  
+                                setTimeout(reveal, 3000);  
+                            } else {  
+                                setTimeout(applyPoster, 200);  
+                            }  
+                        };  
+                        applyPoster();  
+                    }  
+                });  
+                if (isTvScreen && fullComp.scroll && !fullComp.scroll._fcuWrapped) {  
                     fullComp.scroll._fcuWrapped = true;  
                     var origOnScroll = fullComp.scroll.onScroll;  
                     fullComp.scroll.onScroll = function (pos) {  
@@ -488,20 +505,21 @@
             }, 0);  
         });  
         Lampa.Listener.follow('activity', function (e) {  
-            if (e.type === 'archive' && e.component === 'full') {  
+            if (e.type === 'archive' && e.component === 'full' && isTvScreen) {  
                 $('body').addClass('fcu--open').removeClass('fcu--scrolled');  
                 if (!Lampa.Storage.field('card_interfice_cover')) $('body').removeClass('card--no-cover');  
                 currentFullComp = e.object && e.object.activity && e.object.activity.component;  
             }  
             if (e.type === 'destroy' && e.component === 'full') {  
                 clearTimeout(fullTimer);  
+                if (currentWatcher) { currentWatcher.disconnect(); currentWatcher = null; }  
                 var destroyedComp = e.object && e.object.activity && e.object.activity.component;  
                 if (destroyedComp && destroyedComp.scroll) destroyedComp.scroll._fcuWrapped = false;  
-                if (destroyedComp === currentFullComp) {  
+                if (!isTvScreen || destroyedComp === currentFullComp) {  
                     currentToken = null;  
                     currentFullComp = null;  
                     $('body').removeClass('fcu--open fcu--scrolled');  
-                    if (!Lampa.Storage.field('card_interfice_cover')) $('body').addClass('card--no-cover');  
+                    if (isTvScreen && !Lampa.Storage.field('card_interfice_cover')) $('body').addClass('card--no-cover');  
                 }  
             }  
         });  
@@ -540,8 +558,7 @@
         });  
     }  
     function init() {  
-        if (isTvScreen) initTv();  
-        else initMobile();  
+        initCard();  
         initButtons();  
     }  
     if (window.appready) init();  
