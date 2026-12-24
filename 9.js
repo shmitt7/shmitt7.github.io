@@ -143,37 +143,14 @@
         });  
         return out;  
     }  
-    // Локализованные страны через TMDB.parseCountries (как в оригинале, src/components/full/start.js)  
-    function countryLabels(movie, max) {  
-        var list = Lampa.TMDB.parseCountries(movie) || [];  
-        return list.slice(0, max || 2);  
-    }  
-    // Удаление строк "Метаданные"/"Настроение" из уже отрисованного DOM (запасной вариант)  
     function removeMetadataRows(render) {  
-        render.find('.items-line').each(function () {  
-            var t = $(this).find('.items-line__title').text().trim();  
-            if (t === Lampa.Lang.translate('title_moods') || t === Lampa.Lang.translate('title_metadata')) $(this).remove();  
-        });  
         render.find('[class*="metadata"], [class*="mood"]').remove();  
-    }  
-    // Высота нижнего бара навигации (только mobile, только портрет)  
-    function navBarHeight() {  
-        if (!$('body').hasClass('true--mobile') || $('body').hasClass('orientation--landscape')) return 0;  
-        var bar = $('.navigation-bar');  
-        return bar.length ? bar.outerHeight() : 0;  
-    }  
-    function navBarWidth() {  
-        if (!$('body').hasClass('true--mobile') || !$('body').hasClass('orientation--landscape')) return 0;  
-        var bar = $('.navigation-bar');  
-        return bar.length ? bar.outerWidth() : 0;  
     }  
     var styleEl = null;  
     function applyStyle() {  
         var computed = getComputedStyle(document.body).backgroundColor;  
         var match = computed && computed.match(/(\d+),\s*(\d+),\s*(\d+)/);  
         var rgb = match ? match[1] + ',' + match[2] + ',' + match[3] : (Lampa.Storage.field('black_style') ? '0,0,0' : '29,31,32');  
-        var bottomPad = navBarHeight() + 32; // бар + запас 2em  
-        var rightPad = navBarWidth() + 16;  
         var css = 'body.fcm--open .full-start-new__poster{position:relative!important;overflow:hidden!important;padding-bottom:135%!important;background:transparent!important;}' +  
             'body.fcm--open .full-start-new__img{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:cover!important;}' +  
             'body.fcm--open .full--poster.fcm-loading{opacity:0!important;}' +  
@@ -181,17 +158,16 @@
             'body.fcm--open .full-start-new__poster::after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;height:32%!important;background:linear-gradient(to bottom,rgba(' + rgb + ',0) 0%,rgba(' + rgb + ',1) 100%)!important;pointer-events:none!important;z-index:1!important;}' +  
             'body.fcm--open .full-start-new__right{position:relative!important;z-index:2!important;border-radius:0!important;background:transparent!important;padding-top:0.4em!important;display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;}' +  
             'body.fcm--open .full-start-new__right>*:not(.fcm-row):not(.full-start-new__buttons){display:none!important;}' +  
-            '.fcm-row{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.35em;}' +  
+            '.fcm-row{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.25em;}' +  
             '.fcm-row:empty{display:none;}' +  
             '.fcm-row--title{margin-bottom:.1em;}' +  
             '.fcm-title-text{font-size:2em;font-weight:600;line-height:1.15;text-shadow:0 2px 10px rgba(0,0,0,.9);}' +  
             '.fcm-logo{max-width:16em;max-height:4.5em;object-fit:contain;}' +  
             '.fcm-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
-            '.fcm-badge{display:inline-flex;align-items:center;min-height:1.9em;padding:.15em .7em;background:rgba(255,255,255,.08);color:#fff;font-size:1.2em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
+            '.fcm-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;font-size:1em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.1em;box-sizing:border-box;}' +  
             '.fcm-row--status .fcm-badge,.fcm-row--next .fcm-badge{max-width:92%;white-space:normal;text-align:center;}' +  
             '.fcm-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
             'body.fcm--open .full-start-new__buttons{margin-top:.4em!important;order:99!important;}' +  
-            'body.fcm--open .full-start-new{padding-bottom:' + bottomPad + 'px!important;padding-right:' + rightPad + 'px!important;}' +  
             'body.fcm--open [class*="metadata"],body.fcm--open [class*="mood"]{display:none!important;}' +  
             'body.fcm--open .full-descr__left{margin-left:auto!important;margin-right:auto!important;text-align:center!important;}' +  
             'body.fcm--open .full-descr__details{justify-content:center!important;}' +  
@@ -210,14 +186,8 @@
         Lampa.Storage.listener.follow('change', function (e) {  
             if (e.name === 'black_style' || e.name === 'cub_theme') applyStyle();  
         });  
-        // Пересчёт отступа при повороте экрана / ресайзе  
-        $(window).on('resize.fcm orientationchange.fcm', function () {  
-            setTimeout(applyStyle, 100);  
-        });  
         var currentToken = null;  
         Lampa.Listener.follow('full', function (e) {  
-            // Убираем метаданные/настроение до создания строк  
-            if (e.type === 'start' && e.data) delete e.data.metadata;  
             if (e.type !== 'complite') return;  
             var fullComp = e.link;  
             var token = currentToken = {};  
@@ -261,7 +231,7 @@
                 if (year) metaParts.push(year);  
                 var runtime = formatRuntime(movie.runtime || (movie.episode_run_time && movie.episode_run_time[0]));  
                 if (runtime) metaParts.push(runtime);  
-                var countries = countryLabels(movie, 2);  
+                var countries = names(movie.production_countries, 2);  
                 if (countries.length) metaParts.push(countries.join(' • '));  
                 if (metaParts.length) rowMeta.append($('<span class="fcm-badge"></span>').text(metaParts.join(' • ')));  
                 var pgQualityBadge = $('<span class="fcm-badge"></span>').hide();  
@@ -286,10 +256,10 @@
                 var ratings = {};  
                 var updateRatings = function () {  
                     var parts = [];  
-                    if (ratings.imdb) parts.push(ratings.imdb + ' IMDB');  
-                    if (ratings.kp) parts.push(ratings.kp + ' KP');  
+                    if (ratings.imdb) parts.push('IMDB ' + ratings.imdb);  
+                    if (ratings.kp) parts.push('KP ' + ratings.kp);  
                     var tmdb = parseFloat(movie.vote_average || 0);  
-                    if (tmdb > 0) parts.push(tmdb.toFixed(1) + ' TMDB');  
+                    if (tmdb > 0) parts.push('TMDB ' + tmdb.toFixed(1));  
                     if (parts.length) ratingsBadge.text(parts.join(' • ')).show();  
                 };  
                 updateRatings();  
@@ -355,7 +325,7 @@
             '.fsc-row:empty{display:none;}' +  
             '.fsc-title-split{font-size:.85em;line-height:1.2;}' +  
             '.fsc-logo{max-width:20em;max-height:6em;object-fit:contain;}' +  
-            '.fsc-badge{display:inline-flex;align-items:center;min-height:1.9em;padding:.15em .7em;background:rgba(255,255,255,.08);color:#fff;font-size:1.2em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
+            '.fsc-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;font-size:1.05em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
             '.fsc-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
             '.fsc-poster-fallback{max-width:14em;border-radius:.5em;margin-bottom:.5em;}' +  
             'body.fsc--open .full-start-new__buttons{margin-top:.6em!important;order:99!important;}' +  
@@ -364,7 +334,6 @@
         var currentFullComp = null;  
         var fullTimer = null;  
         Lampa.Listener.follow('full', function (e) {  
-            if (e.type === 'start' && e.data) delete e.data.metadata;  
             if (e.type !== 'complite') return;  
             var fullComp = e.link;  
             var token = currentToken = {};  
@@ -395,7 +364,7 @@
                 if (year) metaParts.push(year);  
                 var runtime = formatRuntime(movie.runtime || (movie.episode_run_time && movie.episode_run_time[0]));  
                 if (runtime) metaParts.push(runtime);  
-                var countries = countryLabels(movie, 2);  
+                var countries = names(movie.production_countries, 2);  
                 if (countries.length) metaParts.push(countries.join(' • '));  
                 if (metaParts.length) rowMeta.append($('<span class="fsc-badge"></span>').text(metaParts.join(' • ')));  
                 var rowRatings = $('<div class="fsc-row fsc-row--ratings"></div>');  
@@ -404,10 +373,10 @@
                 var ratings = {};  
                 var updateRatings = function () {  
                     var parts = [];  
-                    if (ratings.imdb) parts.push(ratings.imdb + ' IMDB');  
-                    if (ratings.kp) parts.push(ratings.kp + ' KP');  
+                    if (ratings.imdb) parts.push('IMDB ' + ratings.imdb);  
+                    if (ratings.kp) parts.push('KP ' + ratings.kp);  
                     var tmdb = parseFloat(movie.vote_average || 0);  
-                    if (tmdb > 0) parts.push(tmdb.toFixed(1) + ' TMDB');  
+                    if (tmdb > 0) parts.push('TMDB ' + tmdb.toFixed(1));  
                     if (parts.length) ratingsBadge.text(parts.join(' • ')).show();  
                 };  
                 updateRatings();  
