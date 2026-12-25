@@ -5,6 +5,12 @@
     window.plugin_client_dnla = true;  
     window.plugin_snow_ready = true;  
     window.plugin_halloween_ready = true;  
+    document.head.insertAdjacentHTML('beforeend',  
+        '<style id="boot-hide">body:not(.iface) .wrap{opacity:0}</style>');  
+    setTimeout(function () {  
+        var s = document.getElementById('boot-hide');  
+        if (s) s.parentNode.removeChild(s);  
+    }, 5000);  
     Object.assign(window.lampa_settings || (window.lampa_settings = {}), {  
         torrents_use: true,  
         feed: false,  
@@ -28,11 +34,11 @@
     });  
     Lampa.Utils.putScript(['https://cub.red/plugin/sport'], function () {}, function () {}, function () {}, false);  
     var plugins = [  
+        { url: 'https://shmitt7.github.io/interface.js', name: 'Новый интерфейс', descr: 'Меняет вид карточек в списках и делает меню плавающим' },  
+        { url: 'https://shmitt7.github.io/card.js', name: 'Карточка фильма', descr: 'Меняет визуальный вид полной карточки на TV и телефоне' },  
         { url: 'https://nb557.github.io/plugins/online_mod.js', name: 'Online Mod', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | github/nb557' },  
         { url: 'http://z01.online/online.js?v=2', name: 'Z01 Online', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | t/lampabyskaz' },  
         { url: 'https://levende.github.io/lampa-plugins/anti-dmca.js', name: 'Разблокировка DMCA', descr: 'Автоматически обходит блокировку DMCA-контента | github/levende' },  
-        { url: 'https://shmitt7.github.io/card.js', name: 'Карточка фильма', descr: 'Меняет визуальный вид полной карточки на TV и телефоне' },  
-        { url: 'https://shmitt7.github.io/interface.js', name: 'Новый интерфейс', descr: 'Меняет вид карточек в списках и делает меню плавающим' },  
         { url: 'https://shmitt7.github.io/parser.js', name: 'Дополнительные кнопки Торрента', descr: 'Управление общедоступными парсерами. Доступ: Карточка → Торренты → кнопка µTorrent в шапке | Долгий тап на карточку → Парсер' },  
         { url: 'https://shmitt7.github.io/quality.js', name: 'Отметка качества', descr: 'Отображение доступного качества видео 4K, HD, TS' },  
         { url: 'https://shmitt7.github.io/rating.js', name: 'Рейтинг КиноПоиск с логотипом', descr: 'Отображение рейтинга КиноПоиск с логотипом на карточке | Рейтинг без логотипа - TMDB' },  
@@ -210,20 +216,22 @@
         loadCubLine(page, function (data) { data ? ok(data) : fail(); });  
     }  
     function kpLine(type, title) {  
+        var build = function (results) {  
+            return {title: title, url: type, results: results, total_pages: 2, params: {emit: {onlyMore: function () {  
+                Lampa.Activity.push({url: type, title: title, component: 'kinopoisk_category', page: 1});  
+            }}}};  
+        };  
         return function (done) {  
             var cached = linesCache[type];  
-            if (cached && Date.now() - cached.time < LINES_TTL && cached.line && cached.line.results && cached.line.results.length) {  
-                done(cached.line);  
+            if (cached && Date.now() - cached.time < LINES_TTL && cached.results && cached.results.length) {  
+                done(build(cached.results));  
                 return;  
             }  
             loadKpLine(type, 1, function (data) {  
                 if (!data || !data.results.length) { done(); return; }  
-                var line = {title: title, url: type, results: data.results, total_pages: 2, params: {emit: {onlyMore: function () {  
-                    Lampa.Activity.push({url: type, title: title, component: 'kinopoisk_category', page: 1});  
-                }}}};  
-                linesCache[type] = {time: Date.now(), line: line};  
+                linesCache[type] = {time: Date.now(), results: data.results};  
                 Lampa.Storage.set('kp_lines', linesCache);  
-                done(line);  
+                done(build(data.results));  
             });  
         };  
     }  
