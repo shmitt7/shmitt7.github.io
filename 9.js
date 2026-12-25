@@ -90,14 +90,16 @@
         var badge = card.querySelector('.card__badge');  
         var badgeRight = card.querySelector('.card__badge-right');  
         if (!statusRow || !badge || !badgeRight) return;  
-        var status = view.querySelector(':scope>.card__status');  
-        var type = view.querySelector(':scope>.card__type');  
-        var quality = view.querySelector(':scope>.card__quality');  
-        var vote = view.querySelector(':scope>.card__vote');  
-        if (status) statusRow.appendChild(status);  
-        if (type) badge.insertBefore(type, badgeRight);  
-        if (quality) badgeRight.insertBefore(quality, vote && vote.parentNode === badgeRight ? vote : null);  
-        if (vote) badgeRight.appendChild(vote);  
+        var status = card.querySelector('.card__status');  
+        var type = card.querySelector('.card__type');  
+        var quality = card.querySelector('.card__quality');  
+        var vote = card.querySelector('.card__vote');  
+        if (status && status.parentNode !== statusRow) statusRow.appendChild(status);  
+        if (type && type.parentNode !== badge) badge.insertBefore(type, badgeRight);  
+        if (quality && (quality.parentNode !== badgeRight || quality.nextSibling !== vote)) {  
+            badgeRight.insertBefore(quality, vote && vote.parentNode === badgeRight ? vote : null);  
+        }  
+        if (vote && vote.parentNode !== badgeRight) badgeRight.appendChild(vote);  
     }  
     function processOverlay(card) {  
         if (!active) return;  
@@ -149,10 +151,13 @@
     }  
     function processLabel(card) {  
         if (!active || !card.card_data) return;  
+        var hasType = false;  
         [].forEach.call(card.querySelectorAll('.card__type'), function (el) {  
-            if (el.textContent === 'TV') el.parentNode.removeChild(el);  
+            var text = (el.textContent || '').replace(/\s+/g, '');  
+            if (!text || text === 'TV') el.parentNode.removeChild(el);  
+            else hasType = true;  
         });  
-        if (card.querySelector('.card__type')) return;  
+        if (hasType) return;  
         var view = card.querySelector('.card__view');  
         if (!view) return;  
         var label = getLabel(card.card_data);  
@@ -376,11 +381,22 @@
     function onCardVisible() {  
         this.removeEventListener('visible', onCardVisible);  
         if (!active || this._tvsDone) return;  
-        if (this.card_data) loadCardStatus(this, this.card_data);  
+        if (this.card_data) {  
+            processLabel(this);  
+            loadCardStatus(this, this.card_data);  
+        }  
     }  
     function handleCard(card) {  
-        if (!active || card._tvsAttached) return;  
+        if (!active) return;  
+        var dataId = card.card_data && card.card_data.id;  
+        if (card._tvsAttached && card._tvsDataId !== undefined && dataId && card._tvsDataId !== dataId) {  
+            card._tvsAttached = false;  
+            card._tvsDone = false;  
+            card._tvsWait = false;  
+        }  
+        if (card._tvsAttached) return;  
         card._tvsAttached = true;  
+        if (dataId) card._tvsDataId = dataId;  
         if (!card.getAttribute('data-list-card')) {  
             card.setAttribute('data-list-card', '1');  
             processOverlay(card);  
