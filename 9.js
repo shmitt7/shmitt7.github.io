@@ -1,6 +1,7 @@
 (function () {  
     if (window.interfaceLampa) return;  
     window.interfaceLampa = true;  
+  
     var menuCss = [  
         ':root{--fm-top:0px;--fm-bg:#262829;--fm-blur:none}',  
         'body.black--style{--fm-bg:#000}',  
@@ -25,6 +26,7 @@
         'body.iface .modal__content{border:2px solid rgba(255,255,255,.25)!important;border-radius:1em!important}',  
         'body.iface.black--style .modal__content{background:#000!important}'  
     ].join('');  
+  
     var css = [  
         'body.iface .card[data-list-card]{height:auto!important}',  
         'body.iface .card[data-list-card] .card__view{margin-bottom:0!important;background:#1a1a1a;border-radius:1em}',  
@@ -50,6 +52,7 @@
         'body.iface .card__badge-right .card__quality>div{display:inline}',  
         'body.iface .card__badge-right .card__vote{position:static!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;padding:0!important;border-radius:0!important;visibility:visible!important}'  
     ].join('');  
+  
     var allGenres = {  
         28: 'Боевик', 12: 'Приключения', 16: 'Мультфильм', 35: 'Комедия',  
         80: 'Криминал', 99: 'Документальный', 18: 'Драма', 10751: 'Семейный',  
@@ -60,13 +63,12 @@
         10764: 'Реалити-шоу', 10765: 'НФ и Фэнтези', 10766: 'Мыльная опера',  
         10767: 'Ток-шоу', 10768: 'Война и Политика'  
     };  
-    var CACHE_LIFE = 1440;  
+  
     var inFlight = {};  
     var mutationObserver = null;  
-    var destroyed = false;  
-    var started = false;  
-    var request = new Lampa.Reguest();  
-    var BADGE_SELECTOR = '.card__vote,.card__quality,.card__type,.card__status,.card__icons,.card-watched';  
+    var active = false;  
+    var network = new Lampa.Reguest();  
+  
     function initFloatingMenu() {  
         if (!Lampa.Platform.screen('tv')) return;  
         if (!document.getElementById('floating-menu-plugin')) {  
@@ -84,6 +86,7 @@
         });  
         update();  
     }  
+  
     function relocateExisting(card) {  
         var view = card.querySelector('.card__view');  
         if (!view) return;  
@@ -91,17 +94,28 @@
         var badge = card.querySelector('.card__badge');  
         var badgeRight = card.querySelector('.card__badge-right');  
         if (!statusRow || !badge || !badgeRight) return;  
+  
+        // статус и тип — переносим из view  
         var status = view.querySelector(':scope>.card__status');  
         var type = view.querySelector(':scope>.card__type');  
-        var quality = view.querySelector(':scope>.card__quality');  
-        var vote = view.querySelector(':scope>.card__vote');  
         if (status) statusRow.appendChild(status);  
         if (type) badge.insertBefore(type, badgeRight);  
-        if (quality) badgeRight.insertBefore(quality, vote && vote.parentNode === badgeRight ? vote : null);  
-        if (vote) badgeRight.appendChild(vote);  
+  
+        // Собираем ВСЕ quality/vote по всей карточке — откуда бы их ни добавили  
+        // (Лампа, другие плагины, .card__bottom-info и т.д.)  
+        var qualities = card.querySelectorAll('.card__quality');  
+        var votes = card.querySelectorAll('.card__vote');  
+  
+        // Фиксированный порядок: сначала качество, потом рейтинг.  
+        // appendChild на существующем ребёнке перемещает его в конец,  
+        // поэтому после каждого вызова порядок всегда quality -> vote.  
+        // Если рейтинга нет — качество остаётся единственным справа.  
+        for (var i = 0; i < qualities.length; i++) badgeRight.appendChild(qualities[i]);  
+        for (var j = 0; j < votes.length; j++) badgeRight.appendChild(votes[j]);  
     }  
+  
     function processOverlay(card) {  
-        if (destroyed) return;  
+        if (!active) return;  
         var view = card.querySelector('.card__view');  
         if (!view || view.querySelector('.card__overlay')) return;  
         var data = card.card_data || {};  
@@ -132,6 +146,7 @@
         else overlayTitle.style.display = 'none';  
         relocateExisting(card);  
     }  
+  
     function getLabel(d) {  
         if (!d || d.profile_path !== undefined || d.known_for_department) return '';  
         var isTv = !!(d.name || d.original_name);  
@@ -148,8 +163,9 @@
         if (isAnimation) return isTv ? 'Мультсериал' : 'Мультфильм';  
         return allGenres[ids[0]] || (isTv ? 'Сериал' : 'Фильм');  
     }  
+  
     function processLabel(card) {  
-        if (destroyed || !card.card_data) return;  
+        if (!active || !card.card_data) return;  
         [].forEach.call(card.querySelectorAll('.card__type'), function (el) {  
             if (el.textContent === 'TV') el.parentNode.removeChild(el);  
         });  
@@ -166,6 +182,7 @@
         if (badge && badgeRight) badge.insertBefore(el, badgeRight);  
         else view.appendChild(el);  
     }  
+  
     function daysUntil(dateStr) {  
         if (!dateStr) return -1;  
         var today = new Date();  
@@ -174,6 +191,7 @@
         if (isNaN(time)) return -1;  
         return Math.round((time - today.getTime()) / 86400000);  
     }  
+  
     function formatDateLabel(dateStr, prefix) {  
         if (!dateStr) return prefix ? 'Премьера' : null;  
         var parts = dateStr.split('-');  
@@ -184,6 +202,7 @@
         if (days <= 30) return prefix + days + 'дн.';  
         return prefix + parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
+  
     function nextEpisodeSuffix(next) {  
         if (!next || !next.air_date) return '';  
         var parts = next.air_date.split('-');  
@@ -194,6 +213,7 @@
         if (days <= 30) return ' | ' + days + 'дн.';  
         return ' | ' + parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
+  
     function buildEpisodeText(info) {  
         var last = info.last_episode_to_air;  
         var next = info.next_episode_to_air;  
@@ -243,6 +263,7 @@
         }  
         return seasonPart + ':' + episodePart + nextEpisodeSuffix(next);  
     }  
+  
     function getTVLabelInfo(info) {  
         var next = info.next_episode_to_air;  
         var status = info.status;  
@@ -276,6 +297,7 @@
         if (status === 'Planned') return { text: 'Запланировано' + (year ? ' ' + year : ''), icon: '❱', color: '#E040FB' };  
         return { text: episodeText, icon: '⏯︎', color: '#40C4FF' };  
     }  
+  
     function getMovieLabelInfo(info) {  
         var status = info.status;  
         var releaseDate = info.release_date;  
@@ -289,8 +311,13 @@
         if (status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
         return null;  
     }  
-    function renderStatusLabel(cardElem, labelInfo) {  
-        if (destroyed) return;  
+  
+    function applyLabel(cardElem, info, isTV) {  
+        if (!active || cardElem._tvsDone) return;  
+        cardElem._tvsDone = true;  
+        if (!info || !cardElem.card_data || cardElem.card_data.id !== info.id) return;  
+        var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
+        if (!labelInfo || !labelInfo.text) return;  
         var viewElem = cardElem.querySelector('.card__view');  
         if (!viewElem) return;  
         var label = document.createElement('div');  
@@ -308,30 +335,22 @@
         if (statusRow) statusRow.appendChild(label);  
         else viewElem.appendChild(label);  
     }  
-    function applyLabel(cardElem, info, isTV) {  
-        if (destroyed || cardElem._tvsDone) return;  
-        cardElem._tvsDone = true;  
-        if (!info || !cardElem.card_data || cardElem.card_data.id !== info.id) return;  
-        var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
-        if (!labelInfo || !labelInfo.text) return;  
-        renderStatusLabel(cardElem, labelInfo);  
-    }  
+  
     function loadCardStatus(cardElem, data) {  
-        if (destroyed || cardElem._tvsDone) return;  
+        if (!active || cardElem._tvsDone) return;  
         if (data.known_for_department !== undefined || (data.profile_path && !data.poster_path && !data.backdrop_path)) {  
             cardElem._tvsDone = true;  
             return;  
         }  
         var isTV = !!(data.original_name || data.first_air_date);  
-        var canRequest = isTV || data.release_date || data.original_title;  
-        if (!canRequest) { cardElem._tvsDone = true; return; }  
+        if (!(isTV || data.release_date || data.original_title)) { cardElem._tvsDone = true; return; }  
         var cacheKey = (isTV ? 'tv' : 'movie') + '_' + data.id;  
         if (inFlight[cacheKey]) {  
             inFlight[cacheKey].push(cardElem);  
             return;  
         }  
         inFlight[cacheKey] = [cardElem];  
-        request.silent(  
+        network.silent(  
             Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
             function (resp) {  
                 var queue = inFlight[cacheKey] || [];  
@@ -344,31 +363,31 @@
                 for (var i = 0; i < queue.length; i++) queue[i]._tvsDone = true;  
             },  
             false,  
-            { cache: { life: CACHE_LIFE }, timeout: 10000 }  
+            { cache: { life: 1440 }, timeout: 10000 }  
         );  
     }  
+  
     function onCardVisible() {  
         this.removeEventListener('visible', onCardVisible);  
-        if (destroyed || this._tvsDone) return;  
+        if (!active || this._tvsDone) return;  
         if (this.card_data) loadCardStatus(this, this.card_data);  
     }  
+  
     function handleCard(card) {  
-        if (destroyed || card._tvsAttached) return;  
+        if (!active || card._tvsAttached) return;  
         card._tvsAttached = true;  
+        if (!card.getAttribute('data-list-card')) {  
+            card.setAttribute('data-list-card', '1');  
+            processOverlay(card);  
+        }  
         processLabel(card);  
         if (card.called_visible) {  
             if (card.card_data) loadCardStatus(card, card.card_data);  
         } else {  
             card.addEventListener('visible', onCardVisible);  
         }  
-        if (card.getAttribute('data-list-card')) return;  
-        card.setAttribute('data-list-card', '1');  
-        processOverlay(card);  
     }  
-    function isBadgeElement(node) {  
-        return (node.matches && node.matches(BADGE_SELECTOR)) ||  
-               (node.querySelector && node.querySelector(BADGE_SELECTOR));  
-    }  
+  
     function findParentCard(node) {  
         var el = node.parentNode;  
         while (el && el !== document.body) {  
@@ -377,35 +396,37 @@
         }  
         return null;  
     }  
+  
+    function processNode(node) {  
+        if (node.nodeType !== 1 || !node.isConnected) return;  
+        if (node.classList && node.classList.contains('card')) {  
+            handleCard(node);  
+        } else {  
+            // Любая нода внутри карточки (в т.ч. .card__quality/.card__vote,  
+            // добавленные Лампой или другими плагинами) — пересобираем порядок.  
+            var parentCard = findParentCard(node);  
+            if (parentCard) relocateExisting(parentCard);  
+        }  
+        if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
+    }  
+  
     function initCards() {  
-        if (destroyed) return;  
+        if (!active) return;  
         if (!mutationObserver) {  
             mutationObserver = new MutationObserver(function (mutations) {  
-                if (destroyed) return;  
+                if (!active) return;  
                 for (var i = 0; i < mutations.length; i++) {  
                     var addedNodes = mutations[i].addedNodes;  
-                    for (var j = 0; j < addedNodes.length; j++) {  
-                        var node = addedNodes[j];  
-                        if (node.nodeType !== 1) continue;  
-                        if (node.classList && node.classList.contains('card')) {  
-                            handleCard(node);  
-                        } else if (isBadgeElement(node)) {  
-                            var parentCard = findParentCard(node);  
-                            if (parentCard && parentCard.getAttribute('data-list-card')) {  
-                                relocateExisting(parentCard);  
-                            }  
-                        }  
-                        if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
-                    }  
+                    for (var j = 0; j < addedNodes.length; j++) processNode(addedNodes[j]);  
                 }  
             });  
         }  
         mutationObserver.observe(document.body, { childList: true, subtree: true });  
         [].forEach.call(document.querySelectorAll('.card'), handleCard);  
     }  
+  
     function destroyCards() {  
-        destroyed = true;  
-        started = false;  
+        active = false;  
         inFlight = {};  
         if (mutationObserver) { mutationObserver.disconnect(); mutationObserver = null; }  
         document.body.classList.remove('iface');  
@@ -417,10 +438,10 @@
         [].forEach.call(document.querySelectorAll('.card__overlay'), function (el) { el.parentNode.removeChild(el); });  
         [].forEach.call(document.querySelectorAll('.card[data-list-card]'), function (el) { el.removeAttribute('data-list-card'); });  
     }  
+  
     function start() {  
-        if (started) return;  
-        started = true;  
-        destroyed = false;  
+        if (active) return;  
+        active = true;  
         document.body.classList.add('iface');  
         if (!document.getElementById('floating-cards-plugin')) {  
             document.head.insertAdjacentHTML('beforeend', '<style id="floating-cards-plugin">' + css + '</style>');  
@@ -428,6 +449,7 @@
         initFloatingMenu();  
         initCards();  
     }  
+  
     Lampa.Listener.follow('app', function (e) {  
         if (e.type === 'ready') start();  
         if (e.type === 'destroy') destroyCards();  
