@@ -63,7 +63,11 @@
     var inFlight = {};  
     var mutationObserver = null;  
     var active = false;  
-    var network = new Lampa.Reguest();  
+    var network = null;  
+    function getNetwork() {  
+        if (!network) network = new Lampa.Reguest();  
+        return network;  
+    }  
     function initFloatingMenu() {  
         if (!Lampa.Platform.screen('tv')) return;  
         if (!document.getElementById('floating-menu-plugin')) {  
@@ -291,8 +295,6 @@
         if (!active || cardElem._tvsDone) return;  
         cardElem._tvsDone = true;  
         if (!info || !cardElem.card_data || cardElem.card_data.id !== info.id) return;  
-        // Подмешиваем жанры из полного ответа TMDB — у карточек из  
-        // рекомендаций/похожих в card_data часто нет genre_ids  
         if (info.genres && info.genres.length && cardElem.card_data) {  
             var hasGenres = (cardElem.card_data.genre_ids && cardElem.card_data.genre_ids.length) ||  
                             (cardElem.card_data.genres && cardElem.card_data.genres.length);  
@@ -332,7 +334,7 @@
             return;  
         }  
         inFlight[cacheKey] = [cardElem];  
-        network.silent(  
+        getNetwork().silent(  
             Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
             function (resp) {  
                 var queue = inFlight[cacheKey] || [];  
@@ -351,7 +353,6 @@
     function onCardVisible() {  
         this.removeEventListener('visible', onCardVisible);  
         if (!active) return;  
-        // Повторная попытка вставить жанр: к моменту visible card_data уже заполнен  
         processLabel(this);  
         if (!this._tvsDone && this.card_data) loadCardStatus(this, this.card_data);  
     }  
@@ -419,7 +420,7 @@
         [].forEach.call(document.querySelectorAll('.card[data-list-card]'), function (el) { el.removeAttribute('data-list-card'); });  
     }  
     function start() {  
-        if (active) return;  
+        if (active || !window.Lampa) return;  
         active = true;  
         document.body.classList.add('iface');  
         if (!document.getElementById('floating-cards-plugin')) {  
@@ -428,9 +429,11 @@
         initFloatingMenu();  
         initCards();  
     }  
-    Lampa.Listener.follow('app', function (e) {  
-        if (e.type === 'ready') start();  
-        if (e.type === 'destroy') destroyCards();  
-    });  
+    if (window.Lampa && Lampa.Listener) {  
+        Lampa.Listener.follow('app', function (e) {  
+            if (e.type === 'ready') start();  
+            if (e.type === 'destroy') destroyCards();  
+        });  
+    }  
     if (window.appready) start();  
 })();
