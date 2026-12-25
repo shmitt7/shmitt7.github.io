@@ -6,7 +6,7 @@
     var CACHE_TIME = 15 * 24 * 60 * 60 * 1000; // 15 дней  
     var API_URL = 'https://kinopoiskapiunofficial.tech/';  
     var RATING_URL = 'https://rating.kinopoisk.ru/';  
-    var HEADERS = { 'X-API-KEY': '14342b35-714b-449d-bf10-30d0d9ac22e6' };  
+    var HEADERS = { 'X-API-KEY': 'e52f3b80-3182-4930-b9aa-a349eaa7df23' };  
   
     var network = new Lampa.Reguest();  
   
