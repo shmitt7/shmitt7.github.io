@@ -168,7 +168,6 @@
     ];  
     function watchLateFields(render, isActive, values, onChange) {  
         var pending = LATE_FIELDS.slice();  
-        var observer = null;  
         var stopped = false;  
         function scan() {  
             for (var i = pending.length - 1; i >= 0; i--) {  
@@ -187,9 +186,11 @@
         }  
         function stop() {  
             stopped = true;  
-            clearInterval(fallback);  
             if (observer) observer.disconnect();  
+            if (fallbackTimer) clearInterval(fallbackTimer);  
         }  
+        var observer = null;  
+        var fallbackTimer = null;  
         if (typeof MutationObserver !== 'undefined' && render[0]) {  
             observer = new MutationObserver(function () {  
                 if (!isActive()) { stop(); return; }  
@@ -197,12 +198,12 @@
             });  
             observer.observe(render[0], { childList: true, subtree: true });  
         }  
-        scan();  
-        var tries = 0;  
-        var fallback = setInterval(function () {  
-            if (!isActive() || ++tries > 30) { stop(); return; }  
+        var attempts = 0;  
+        fallbackTimer = setInterval(function () {  
+            if (!isActive() || stopped || ++attempts > 30) { stop(); return; }  
             scan();  
         }, 500);  
+        scan();  
         return { disconnect: stop };  
     }  
     var styleEl = null;  
@@ -218,7 +219,8 @@
         var css = '.fcu-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;font-size:1.05em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
             '.fcu-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
             '.fcu-logo{max-width:16em;max-height:4.5em;object-fit:contain;}' +  
-            'body.fcu--open .full-start-new__details,body.fcu--open .full-start-new__tags{display:none!important;}';  
+            '.fcu-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
+            'body.fcu--open .card__type{display:none!important;}';  
         if (isTvScreen) {  
             css += 'body.fcu--open .full-start__background{position:fixed!important;top:0!important;right:0!important;bottom:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:0!important;object-fit:cover!important;-webkit-mask-image:none!important;mask-image:none!important;pointer-events:none!important;filter:none!important;opacity:0;transition:opacity 0.5s ease-in-out;}' +  
                 'body.fcu--open .full-start__background.loaded{opacity:0.8!important;}' +  
@@ -237,7 +239,7 @@
                 'body.fcu--open .full-start-new__title{text-align:center!important;max-width:100%!important;text-shadow:0 2px 12px rgba(0,0,0,0.95)!important;margin-bottom:0.15em!important;display:block!important;overflow:hidden!important;white-space:nowrap!important;text-overflow:ellipsis!important;-webkit-line-clamp:unset!important;line-clamp:unset!important;}' +  
                 'body.fcu--open .full-start-new__title.fcu-title-split{white-space:normal!important;text-overflow:clip!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;line-clamp:2!important;}' +  
                 '.fcu-logo{max-width:18em!important;max-height:5em!important;}' +  
-                '.fcu-tagline{font-size:1.2em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);margin-bottom:0.3em;}' +  
+                '.fcu-tagline{margin-bottom:0.3em!important;}' +  
                 '.fcu-center-row{display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:center!important;margin-bottom:0.2em!important;}' +  
                 '.fcu-badge{height:1.5em!important;padding:0 0.5em!important;background:rgba(0,0,0,0.65)!important;font-size:1.25em!important;margin:0.05em!important;text-shadow:none!important;}' +  
                 '.fcu-poster-fallback{flex:1 1 0!important;min-height:0!important;max-width:60%!important;object-fit:cover!important;object-position:center top!important;margin-bottom:0.5em!important;border-radius:1em!important;}' +  
@@ -251,12 +253,10 @@
                 'body.fcu--open .full-start-new__poster::after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;height:' + gp + '%!important;background:linear-gradient(to bottom,rgba(' + baseRgb + ',0) 0%,rgba(' + baseRgb + ',1) 100%)!important;pointer-events:none!important;z-index:1!important;}' +  
                 'body.fcu--open .full-start-new__right{position:relative!important;z-index:2!important;border-radius:0!important;background:transparent!important;padding-top:0.6em!important;display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;}' +  
                 'body.fcu--open .full-start-new__right>*:not(.fcu-row):not(.full-start-new__buttons){display:none!important;}' +  
-                'body.fcu--open .card__type{display:none!important;}' +  
                 '.fcu-row{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:.35em;}' +  
                 '.fcu-row:empty{display:none;}' +  
                 '.fcu-row--title{margin-bottom:.15em;}' +  
                 '.fcu-title-text{font-size:2em;font-weight:600;line-height:1.15;text-shadow:0 2px 10px rgba(0,0,0,.9);}' +  
-                '.fcu-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
                 '.fcu-row--next .fcu-badge{max-width:92%;white-space:normal;text-align:center;}' +  
                 'body.fcu--open .full-start-new__buttons{margin-top:.6em!important;order:99!important;}';  
         }  
@@ -286,7 +286,7 @@
         mount: function (ctx) {  
             var main = $('<div class="fcu-main"></div>');  
             main.append(ctx.titleEl);  
-            if (ctx.tagline) main.append($('<div class="fcu-tagline"></div>').text(ctx.tagline));  
+            if (ctx.tagline) main.append($('<span class="fcu-tagline"></span>').text(ctx.tagline));  
             var statusText = ctx.isTv ? joinParts(ctx.info.tv.parts.concat(ctx.info.tv.nextEpisodeText ? [ctx.info.tv.nextEpisodeText] : [])) : ctx.info.upcomingStatus;  
             var statusRow = makeRow(makeBadge(statusText));  
             if (statusRow) main.append(statusRow);  
@@ -340,8 +340,8 @@
             var rows = [  
                 makeRow(ctx.titleEl).addClass('fcu-row--title'),  
                 ctx.tagline && makeRow($('<span class="fcu-tagline"></span>').text(ctx.tagline)),  
-                ctx.isTv && makeRow(makeBadge(joinParts(ctx.info.tv.parts))),  
-                ctx.isTv && makeRow(makeBadge(ctx.info.tv.nextEpisodeText)).addClass('fcu-row--next'),  
+                ctx.isTv && ctx.info.tv.parts.length && makeRow(makeBadge(joinParts(ctx.info.tv.parts))),  
+                ctx.isTv && ctx.info.tv.nextEpisodeText && makeRow(makeBadge(ctx.info.tv.nextEpisodeText)).addClass('fcu-row--next'),  
                 makeRow(makeBadge(joinParts([ctx.info.year, ctx.info.runtime, ctx.info.countries])), makeBadge(ctx.info.upcomingStatus), ctx.dynBadge),  
                 makeRow(makeBadge(ctx.ratingText), makeBadge(ctx.info.genres)),  
                 makeRow(makeBadge(ctx.info.companies), makeBadge(ctx.info.budget && 'Бюджет ' + ctx.info.budget), ctx.reactions)  
@@ -349,6 +349,14 @@
             ctx.right.find('.fcu-row').remove();  
             rows.forEach(function (r) { if (r) ctx.right.append(r); });  
             ctx.right.append(ctx.buttons);  
+        },  
+        dynParts: function (info, dyn) {  
+            var parts = [info.releasedLabel, dyn.pg, dyn.quality];  
+            if (dyn.kp >= 1) parts.push(dyn.kp.toFixed(1) + ' KP');  
+            if (dyn.imdb >= 1) parts.push(dyn.imdb.toFixed(1) + ' IMDB');  
+            return parts;  
+        },  
+        afterMount: function (ctx) {  
             requestAnimationFrame(function () {  
                 if (!ctx.isActive()) return;  
                 var posterHeight = ctx.render.find('.full-start-new__poster').outerHeight() || 0;  
@@ -357,27 +365,20 @@
                 applyThemeStyle(posterHeight > 0 ? Math.min(78, Math.ceil((lift / posterHeight) * 100) + 12) : 32);  
             });  
         },  
-        dynParts: function (info, dyn) {  
-            var parts = [info.releasedLabel, dyn.pg, dyn.quality];  
-            if (dyn.kp >= 1) parts.push(dyn.kp.toFixed(1) + ' KP');  
-            if (dyn.imdb >= 1) parts.push(dyn.imdb.toFixed(1) + ' IMDB');  
-            return parts;  
-        },  
-        afterMount: function () {},  
         applyPoster: function (ctx, url) {  
             var posterImg = ctx.render.find('.full--poster')[0];  
-            var reveal = this.revealPoster;  
+            var reveal = function () { if (posterImg) posterImg.classList.remove('fcu-loading'); };  
             var attempt = 0;  
             var apply = function () {  
                 if (!ctx.isActive() || ++attempt > 20) {  
-                    if (attempt > 20) reveal(ctx);  
+                    if (attempt > 20) reveal();  
                     return;  
                 }  
                 if (posterImg && posterImg.src) {  
-                    posterImg.onload = function () { reveal(ctx); };  
-                    posterImg.onerror = function () { reveal(ctx); };  
+                    posterImg.onload = reveal;  
+                    posterImg.onerror = reveal;  
                     posterImg.src = url;  
-                    setTimeout(function () { reveal(ctx); }, 3000);  
+                    setTimeout(reveal, 3000);  
                 } else {  
                     setTimeout(apply, 200);  
                 }  
@@ -476,6 +477,9 @@
         }, 50);  
     }  
     function initCard() {  
+        window.lampa_settings = window.lampa_settings || {};  
+        window.lampa_settings.disable_features = window.lampa_settings.disable_features || {};  
+        window.lampa_settings.disable_features.metadata = true;  
         platform.prepare();  
         applyThemeStyle(32);  
         var currentToken = null;  
