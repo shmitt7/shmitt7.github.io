@@ -29,11 +29,10 @@
     Lampa.Utils.putScript(['https://cub.red/plugin/sport'], function () {}, function () {}, function () {}, false);  
     var plugins = [  
         { url: 'https://nb557.github.io/plugins/online_mod.js', name: 'Online Mod', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | github/nb557' },  
-        { url: 'http://z01.online/online.js?v=2', name: 'Z01 Online', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | t/lampabyskaz' },  
-        { url: 'https://bwa.ad/rc', name: 'BwaRC', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | bwa.ad' },  
+        { url: 'http://z01.online/online.js?v=2', name: 'Z01 Online', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | t/lampabyskaz' },    
         { url: 'https://levende.github.io/lampa-plugins/anti-dmca.js', name: 'Разблокировка DMCA', descr: 'Автоматически обходит блокировку DMCA-контента | github/levende' },  
         { url: 'https://shmitt7.github.io/card.js', name: 'Карточка фильма', descr: 'Меняет визуальный вид полной карточки на TV и телефоне' },  
-        { url: 'https://shmitt7.github.io/interface.js', name: 'Новый интерфейс', descr: 'Меняет вид карточек в списках и делает меню плавающим' },  
+        { url: 'https://shmitt7.github.io/interface.js', name: 'Новый интерфейс', descr: 'Меняет вид карточек в списках и делает меню плавающим' },    
         { url: 'https://shmitt7.github.io/parser.js', name: 'Дополнительные кнопки Торрента', descr: 'Управление общедоступными парсерами. Доступ: Карточка → Торренты → кнопка µTorrent в шапке | Долгий тап на карточку → Парсер' },  
         { url: 'https://shmitt7.github.io/quality.js', name: 'Отметка качества', descr: 'Отображение доступного качества видео 4K, HD, TS' },  
         { url: 'https://shmitt7.github.io/rating.js', name: 'Рейтинг КиноПоиск с логотипом', descr: 'Отображение рейтинга КиноПоиск с логотипом на карточке | Рейтинг без логотипа - TMDB' },  
@@ -43,11 +42,15 @@
     var keyPrefix = 'shmitt7_';  
     var componentName = 'shmitt7_plugins';  
     var network = new Lampa.Reguest();  
+    var KP_API_URL = 'https://kinopoiskapiunofficial.tech';  
+    var KP_API_KEY = '14342b35-714b-449d-bf10-30d0d9ac22e6';  
+    var KP_HEADER = {headers: {'X-API-KEY': KP_API_KEY}, cache: {life: 180}, timeout: 15000};  
     var CYRILLIC = /[\u0400-\u04FF]/;  
     var LATIN = /[A-Za-z\u00C0-\u024F]/;  
     var DIGIT = /[0-9]/;  
     var SKIP_URL = /search\/|person\/|collection\/|\/credits/;  
     var LANGS = ['en', 'ru'];  
+    var kpTmdbCache = Lampa.Storage.cache('kp_tmdb_map', 500, {});  
     function pluginKey(plugin) {  
         return keyPrefix + encodeURIComponent(plugin.url).slice(0, 60);  
     }  
@@ -82,6 +85,87 @@
         lastNosort.prev('.menu__split').remove();  
         lastNosort.remove();  
     }  
+    function loadKpCollection(type, page, oncomplite, onerror) {  
+        network.silent(KP_API_URL + '/api/v2.2/films/collections?type=' + type + '&page=' + (page || 1), function (json) {  
+            var items = json && json.items ? json.items : [];  
+            oncomplite({items: items, page: page || 1, total_pages: json && json.totalPages ? json.totalPages : 1});  
+        }, onerror, false, KP_HEADER);  
+    }  
+    function mapKpCard(item) {  
+        var method = (!item.type || item.type === 'FILM') ? 'movie' : 'tv';  
+        var kpId = item.kinopoiskId || item.filmId;  
+        var card = {  
+            source: 'kp', id: 'kp_' + kpId, kinopoisk_id: kpId, method: method,  
+            title: item.nameRu || item.nameOriginal || item.nameEn || '',  
+            original_title: item.nameOriginal || item.nameEn || '',  
+            overview: item.description || '',  
+            img: item.posterUrlPreview || item.posterUrl || '',  
+            poster: item.posterUrlPreview || item.posterUrl || '',  
+            vote_average: parseFloat(item.ratingKinopoisk || item.ratingImdb) || 0,  
+            kp_year: item.year || 0,  
+            kp_query_original: item.nameOriginal || '',  
+            kp_query_fallback: item.nameRu || item.nameEn || ''  
+        };  
+        if (method === 'tv') {  
+            card.name = card.title;  
+            card.original_name = card.original_title;  
+            card.first_air_date = item.year ? item.year + '-01-01' : '';  
+        }  
+        else card.release_date = item.year ? item.year + '-01-01' : '';  
+        return card;  
+    }  
+    function pickBest(results, year) {  
+        if (!results || !results.length) return null;  
+        if (year) {  
+            for (var i = 0; i < results.length; i++) {  
+                var y = parseInt(((results[i].release_date || results[i].first_air_date || '') + '').slice(0, 4));  
+                if (y && Math.abs(y - year) <= 1) return results[i];  
+            }  
+        }  
+        return results[0];  
+    }  
+    function tmdbSearch(method, query, cb) {  
+        if (!query) { cb([]); return; }  
+        var url = Lampa.TMDB.api('search/' + method + '?query=' + encodeURIComponent(query) + '&api_key=' + Lampa.TMDB.key() + '&language=' + Lampa.Storage.field('tmdb_lang'));  
+        network.silent(url, function (json) { cb(json && json.results ? json.results : []); }, function () { cb([]); }, false, {cache: {life: 1440}, timeout: 8000});  
+    }  
+    function saveResolved(card, tmdbCard) {  
+        tmdbCard.method = card.method;  
+        Lampa.Utils.addSource(tmdbCard, 'tmdb');  
+        kpTmdbCache[card.kinopoisk_id] = tmdbCard;  
+        Lampa.Storage.set('kp_tmdb_map', kpTmdbCache);  
+        return tmdbCard;  
+    }  
+    function resolveCard(card, cb) {  
+        var cached = kpTmdbCache[card.kinopoisk_id];  
+        if (cached) { cb(cached); return; }  
+        tmdbSearch(card.method, card.kp_query_original, function (results) {  
+            var best = pickBest(results, card.kp_year);  
+            if (best) { cb(saveResolved(card, best)); return; }  
+            tmdbSearch(card.method, card.kp_query_fallback, function (results2) {  
+                var best2 = pickBest(results2, card.kp_year);  
+                if (best2) { cb(saveResolved(card, best2)); return; }  
+                cb(null);  
+            });  
+        });  
+    }  
+    function loadKpLine(type, page, cb) {  
+        loadKpCollection(type, page, function (data) {  
+            var cards = data.items.map(mapKpCard);  
+            if (!cards.length) { cb({results: [], page: data.page, total_pages: data.total_pages}); return; }  
+            var status = new Lampa.Status(cards.length);  
+            var resolved = new Array(cards.length);  
+            status.onComplite = function () {  
+                cb({results: resolved.filter(Boolean), page: data.page, total_pages: data.total_pages});  
+            };  
+            cards.forEach(function (card, idx) {  
+                resolveCard(card, function (tmdbCard) {  
+                    resolved[idx] = tmdbCard;  
+                    status.append('i' + idx, true);  
+                });  
+            });  
+        }, function () { cb(null); });  
+    }  
     function loadCubLine(page, cb) {  
         var email = Lampa.Storage.get('account', '{}').email || '';  
         var url = Lampa.Utils.protocol() + 'tmdb.' + Lampa.Manifest.cub_domain + '/?sort=now_playing';  
@@ -108,8 +192,21 @@
             return comp;  
         };  
     }  
+    function kpLoader(url, page, ok, fail) {  
+        loadKpLine(url, page, function (data) { data ? ok(data) : fail(); });  
+    }  
     function cubLoader(url, page, ok, fail) {  
         loadCubLine(page, function (data) { data ? ok(data) : fail(); });  
+    }  
+    function kpLine(type, title) {  
+        return function (done) {  
+            loadKpLine(type, 1, function (data) {  
+                if (!data || !data.results.length) { done(); return; }  
+                done({title: title, url: type, results: data.results, total_pages: 2, params: {emit: {onlyMore: function () {  
+                    Lampa.Activity.push({url: type, title: title, component: 'kinopoisk_category', page: 1});  
+                }}}});  
+            });  
+        };  
     }  
     function cubLine(done) {  
         if (Lampa.Storage.field('source') === 'cub') { done(); return; }  
@@ -125,7 +222,7 @@
         Lampa.Api.main = function (params, oncomplite, onerror) {  
             return original_main(params, function (results) {  
                 results = results || [];  
-                var status = new Lampa.Status(1);  
+                var status = new Lampa.Status(4);  
                 var lines = [];  
                 status.onComplite = function () {  
                     var insertAt = results.length;  
@@ -137,6 +234,9 @@
                     oncomplite(results);  
                 };  
                 cubLine(function (line) { lines[0] = line; status.append('cub', true); });  
+                kpLine('TOP_POPULAR_ALL', 'Сейчас смотрят Кинопоиск')(function (line) { lines[1] = line; status.append('kp1', true); });  
+                kpLine('TOP_250_MOVIES', 'Топ 250 фильмов Кинопоиск')(function (line) { lines[2] = line; status.append('kp2', true); });  
+                kpLine('TOP_250_TV_SHOWS', 'Топ 250 сериалов Кинопоиск')(function (line) { lines[3] = line; status.append('kp3', true); });  
             }, onerror);  
         };  
     }  
@@ -152,6 +252,7 @@
             if (SKIP_URL.test(url)) return;  
             request.data.results = request.data.results.filter(keepItem);  
         });  
+        Lampa.Component.add('kinopoisk_category', categoryComponent(kpLoader));  
         Lampa.Component.add('cub_now_watching_category', categoryComponent(cubLoader));  
         patchMain();  
     }  
