@@ -219,8 +219,7 @@
         var css = '.fcu-badge{display:inline-flex;align-items:center;min-height:1.6em;padding:0 .55em;background:rgba(255,255,255,.08);color:#fff;font-size:1.05em;font-weight:600;border-radius:.35em;white-space:nowrap;border:1px solid rgba(255,255,255,.2);margin:.12em;box-sizing:border-box;}' +  
             '.fcu-react-icon{width:1em;height:1em;flex-shrink:0;}' +  
             '.fcu-logo{max-width:16em;max-height:4.5em;object-fit:contain;}' +  
-            '.fcu-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}' +  
-            'body.fcu--open .card__type{display:none!important;}';  
+            '.fcu-tagline{font-size:1.15em;opacity:.85;text-shadow:0 2px 8px rgba(0,0,0,.9);}';  
         if (isTvScreen) {  
             css += 'body.fcu--open .full-start__background{position:fixed!important;top:0!important;right:0!important;bottom:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:0!important;object-fit:cover!important;-webkit-mask-image:none!important;mask-image:none!important;pointer-events:none!important;filter:none!important;opacity:0;transition:opacity 0.5s ease-in-out;}' +  
                 'body.fcu--open .full-start__background.loaded{opacity:0.8!important;}' +  
