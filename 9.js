@@ -60,14 +60,13 @@
         10764: 'Реалити-шоу', 10765: 'НФ и Фэнтези', 10766: 'Мыльная опера',  
         10767: 'Ток-шоу', 10768: 'Война и Политика'  
     };  
+    var CACHE_LIFE = 1440;  
     var inFlight = {};  
     var mutationObserver = null;  
-    var active = false;  
-    var network = null;  
-    function getNetwork() {  
-        if (!network) network = new Lampa.Reguest();  
-        return network;  
-    }  
+    var destroyed = false;  
+    var started = false;  
+    var request = new Lampa.Reguest();  
+    var BADGE_SELECTOR = '.card__vote,.card__quality,.card__type,.card__status,.card__icons,.card-watched';  
     function initFloatingMenu() {  
         if (!Lampa.Platform.screen('tv')) return;  
         if (!document.getElementById('floating-menu-plugin')) {  
@@ -92,17 +91,17 @@
         var badge = card.querySelector('.card__badge');  
         var badgeRight = card.querySelector('.card__badge-right');  
         if (!statusRow || !badge || !badgeRight) return;  
-        var status = view.querySelector(':scope>.card__status') || statusRow.querySelector('.card__status');  
-        var type = view.querySelector(':scope>.card__type') || badge.querySelector('.card__type');  
-        var quality = view.querySelector(':scope>.card__quality') || badgeRight.querySelector('.card__quality');  
-        var vote = view.querySelector(':scope>.card__vote') || badgeRight.querySelector('.card__vote');  
+        var status = view.querySelector(':scope>.card__status');  
+        var type = view.querySelector(':scope>.card__type');  
+        var quality = view.querySelector(':scope>.card__quality');  
+        var vote = view.querySelector(':scope>.card__vote');  
         if (status) statusRow.appendChild(status);  
         if (type) badge.insertBefore(type, badgeRight);  
-        if (quality) badgeRight.insertBefore(quality, vote || null);  
+        if (quality) badgeRight.insertBefore(quality, vote && vote.parentNode === badgeRight ? vote : null);  
         if (vote) badgeRight.appendChild(vote);  
     }  
     function processOverlay(card) {  
-        if (!active) return;  
+        if (destroyed) return;  
         var view = card.querySelector('.card__view');  
         if (!view || view.querySelector('.card__overlay')) return;  
         var data = card.card_data || {};  
@@ -150,18 +149,17 @@
         return allGenres[ids[0]] || (isTv ? 'Сериал' : 'Фильм');  
     }  
     function processLabel(card) {  
-        if (!active || !card.card_data) return;  
+        if (destroyed || !card.card_data) return;  
         [].forEach.call(card.querySelectorAll('.card__type'), function (el) {  
             if (el.textContent === 'TV') el.parentNode.removeChild(el);  
         });  
-        if (card.querySelector('.card__type[data-genre-label]')) return;  
+        if (card.querySelector('.card__type')) return;  
         var view = card.querySelector('.card__view');  
         if (!view) return;  
         var label = getLabel(card.card_data);  
         if (!label) return;  
         var el = document.createElement('div');  
         el.className = 'card__type';  
-        el.setAttribute('data-genre-label', '1');  
         el.textContent = label;  
         var badge = card.querySelector('.card__badge');  
         var badgeRight = card.querySelector('.card__badge-right');  
@@ -291,18 +289,8 @@
         if (status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
         return null;  
     }  
-    function applyLabel(cardElem, info, isTV) {  
-        if (!active || cardElem._tvsDone) return;  
-        cardElem._tvsDone = true;  
-        if (!info || !cardElem.card_data || cardElem.card_data.id !== info.id) return;  
-        if (info.genres && info.genres.length && cardElem.card_data) {  
-            var hasGenres = (cardElem.card_data.genre_ids && cardElem.card_data.genre_ids.length) ||  
-                            (cardElem.card_data.genres && cardElem.card_data.genres.length);  
-            if (!hasGenres) cardElem.card_data.genres = info.genres;  
-        }  
-        processLabel(cardElem);  
-        var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
-        if (!labelInfo || !labelInfo.text) return;  
+    function renderStatusLabel(cardElem, labelInfo) {  
+        if (destroyed) return;  
         var viewElem = cardElem.querySelector('.card__view');  
         if (!viewElem) return;  
         var label = document.createElement('div');  
@@ -320,21 +308,30 @@
         if (statusRow) statusRow.appendChild(label);  
         else viewElem.appendChild(label);  
     }  
+    function applyLabel(cardElem, info, isTV) {  
+        if (destroyed || cardElem._tvsDone) return;  
+        cardElem._tvsDone = true;  
+        if (!info || !cardElem.card_data || cardElem.card_data.id !== info.id) return;  
+        var labelInfo = isTV ? getTVLabelInfo(info) : getMovieLabelInfo(info);  
+        if (!labelInfo || !labelInfo.text) return;  
+        renderStatusLabel(cardElem, labelInfo);  
+    }  
     function loadCardStatus(cardElem, data) {  
-        if (!active || cardElem._tvsDone) return;  
+        if (destroyed || cardElem._tvsDone) return;  
         if (data.known_for_department !== undefined || (data.profile_path && !data.poster_path && !data.backdrop_path)) {  
             cardElem._tvsDone = true;  
             return;  
         }  
         var isTV = !!(data.original_name || data.first_air_date);  
-        if (!(isTV || data.release_date || data.original_title)) { cardElem._tvsDone = true; return; }  
+        var canRequest = isTV || data.release_date || data.original_title;  
+        if (!canRequest) { cardElem._tvsDone = true; return; }  
         var cacheKey = (isTV ? 'tv' : 'movie') + '_' + data.id;  
         if (inFlight[cacheKey]) {  
             inFlight[cacheKey].push(cardElem);  
             return;  
         }  
         inFlight[cacheKey] = [cardElem];  
-        getNetwork().silent(  
+        request.silent(  
             Lampa.TMDB.api((isTV ? 'tv/' : 'movie/') + data.id + '?api_key=' + Lampa.TMDB.key()),  
             function (resp) {  
                 var queue = inFlight[cacheKey] || [];  
@@ -347,29 +344,30 @@
                 for (var i = 0; i < queue.length; i++) queue[i]._tvsDone = true;  
             },  
             false,  
-            { cache: { life: 1440 }, timeout: 10000 }  
+            { cache: { life: CACHE_LIFE }, timeout: 10000 }  
         );  
     }  
     function onCardVisible() {  
         this.removeEventListener('visible', onCardVisible);  
-        if (!active) return;  
-        processLabel(this);  
-        if (!this._tvsDone && this.card_data) loadCardStatus(this, this.card_data);  
+        if (destroyed || this._tvsDone) return;  
+        if (this.card_data) loadCardStatus(this, this.card_data);  
     }  
     function handleCard(card) {  
-        if (!active || card._tvsAttached) return;  
+        if (destroyed || card._tvsAttached) return;  
         card._tvsAttached = true;  
-        if (!card.getAttribute('data-list-card')) {  
-            card.setAttribute('data-list-card', '1');  
-            processOverlay(card);  
-        }  
         processLabel(card);  
         if (card.called_visible) {  
-            processLabel(card);  
             if (card.card_data) loadCardStatus(card, card.card_data);  
         } else {  
             card.addEventListener('visible', onCardVisible);  
         }  
+        if (card.getAttribute('data-list-card')) return;  
+        card.setAttribute('data-list-card', '1');  
+        processOverlay(card);  
+    }  
+    function isBadgeElement(node) {  
+        return (node.matches && node.matches(BADGE_SELECTOR)) ||  
+               (node.querySelector && node.querySelector(BADGE_SELECTOR));  
     }  
     function findParentCard(node) {  
         var el = node.parentNode;  
@@ -379,27 +377,26 @@
         }  
         return null;  
     }  
-    function processNode(node) {  
-        if (node.nodeType !== 1 || !node.isConnected) return;  
-        if (node.classList && node.classList.contains('card')) {  
-            handleCard(node);  
-        } else {  
-            var parentCard = findParentCard(node);  
-            if (parentCard && parentCard.getAttribute('data-list-card')) {  
-                relocateExisting(parentCard);  
-                processLabel(parentCard);  
-            }  
-        }  
-        if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
-    }  
     function initCards() {  
-        if (!active) return;  
+        if (destroyed) return;  
         if (!mutationObserver) {  
             mutationObserver = new MutationObserver(function (mutations) {  
-                if (!active) return;  
+                if (destroyed) return;  
                 for (var i = 0; i < mutations.length; i++) {  
                     var addedNodes = mutations[i].addedNodes;  
-                    for (var j = 0; j < addedNodes.length; j++) processNode(addedNodes[j]);  
+                    for (var j = 0; j < addedNodes.length; j++) {  
+                        var node = addedNodes[j];  
+                        if (node.nodeType !== 1) continue;  
+                        if (node.classList && node.classList.contains('card')) {  
+                            handleCard(node);  
+                        } else if (isBadgeElement(node)) {  
+                            var parentCard = findParentCard(node);  
+                            if (parentCard && parentCard.getAttribute('data-list-card')) {  
+                                relocateExisting(parentCard);  
+                            }  
+                        }  
+                        if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
+                    }  
                 }  
             });  
         }  
@@ -407,7 +404,8 @@
         [].forEach.call(document.querySelectorAll('.card'), handleCard);  
     }  
     function destroyCards() {  
-        active = false;  
+        destroyed = true;  
+        started = false;  
         inFlight = {};  
         if (mutationObserver) { mutationObserver.disconnect(); mutationObserver = null; }  
         document.body.classList.remove('iface');  
@@ -420,8 +418,9 @@
         [].forEach.call(document.querySelectorAll('.card[data-list-card]'), function (el) { el.removeAttribute('data-list-card'); });  
     }  
     function start() {  
-        if (active || !window.Lampa) return;  
-        active = true;  
+        if (started) return;  
+        started = true;  
+        destroyed = false;  
         document.body.classList.add('iface');  
         if (!document.getElementById('floating-cards-plugin')) {  
             document.head.insertAdjacentHTML('beforeend', '<style id="floating-cards-plugin">' + css + '</style>');  
@@ -429,11 +428,9 @@
         initFloatingMenu();  
         initCards();  
     }  
-    if (window.Lampa && Lampa.Listener) {  
-        Lampa.Listener.follow('app', function (e) {  
-            if (e.type === 'ready') start();  
-            if (e.type === 'destroy') destroyCards();  
-        });  
-    }  
+    Lampa.Listener.follow('app', function (e) {  
+        if (e.type === 'ready') start();  
+        if (e.type === 'destroy') destroyCards();  
+    });  
     if (window.appready) start();  
 })();
