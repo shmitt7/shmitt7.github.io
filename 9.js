@@ -30,22 +30,28 @@
   
     // Шаг 1: найти KP ID, затем рейтинг  
     function fetch(movie, cb) {  
-        var c = cache[movie.id];  
-        if (c && Date.now() - c.t < TTL) {  
-            if (c.kp > 0) return cb(c.kp);  
-            if (c.kid) return rating(c.kid, movie.id, cb);  
-        }  
-        var q = (movie.title || movie.name || '').replace(/[^\wа-яё\s]/gi, ' ').replace(/\s+/g, ' ').trim();  
-        var year = parseInt((movie.release_date || movie.first_air_date || '').slice(0, 4));  
-        net.silent('https://kinopoiskapiunofficial.tech/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(q),  
-            function (json) {  
-                var films = json.films || [];  
-                var best = year && films.find(function (f) { return parseInt(f.year) === year; }) || films[0];  
-                if (best) rating(best.filmId, movie.id, cb);  
-                else cb(0);  
-            },  
-            function () { cb(0); }, false,  
-            { headers: { 'X-API-KEY': API_KEY } });  
+    var c = cache[movie.id];  
+    if (c && Date.now() - c.t < TTL) {  
+        if (c.kp > 0) return cb(c.kp);  
+        if (c.kid) return rating(c.kid, movie.id, cb);  
+    }  
+    var q = (movie.title || movie.name || '').replace(/[^\wа-яё\s]/gi, ' ').replace(/\s+/g, ' ').trim();  
+    var year = parseInt((movie.release_date || movie.first_air_date || '').slice(0, 4));  
+    net.silent('https://www.kinopoisk.ru/index.php?kp_query=' + encodeURIComponent(q),  
+        function (html) {  
+            var kid = 0;  
+            // ищем ссылки /film/ID/ или /series/ID/, предпочитая совпадение по году  
+            var re = /\/(?:film|series)\/(\d+)\/[^"]*[\s\S]{0,500}?(19|20)\d{2}/g, m, best = 0;  
+            while ((m = re.exec(html))) {  
+                var y = parseInt(m[0].match(/(19|20)\d{2}/)[0]);  
+                if (!kid) kid = parseInt(m[1]);  
+                if (year && Math.abs(y - year) <= 1) { best = parseInt(m[1]); break; }  
+            }  
+            kid = best || kid;  
+            if (kid) rating(kid, movie.id, cb);  
+            else cb(0);  
+        },  
+        function () { cb(0); }, false, { dataType: 'text' });  
     }  
   
     // Карточка в списке: заменяем TMDB на KP  
