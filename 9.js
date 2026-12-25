@@ -1,7 +1,6 @@
 (function () {  
     if (window.interfaceLampa) return;  
     window.interfaceLampa = true;  
-  
     var menuCss = [  
         ':root{--fm-top:0px;--fm-bg:#262829;--fm-blur:none}',  
         'body.black--style{--fm-bg:#000}',  
@@ -26,7 +25,6 @@
         'body.iface .modal__content{border:2px solid rgba(255,255,255,.25)!important;border-radius:1em!important}',  
         'body.iface.black--style .modal__content{background:#000!important}'  
     ].join('');  
-  
     var css = [  
         'body.iface .card[data-list-card]{height:auto!important}',  
         'body.iface .card[data-list-card] .card__view{margin-bottom:0!important;background:#1a1a1a;border-radius:1em}',  
@@ -52,7 +50,6 @@
         'body.iface .card__badge-right .card__quality>div{display:inline}',  
         'body.iface .card__badge-right .card__vote{position:static!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;padding:0!important;border-radius:0!important;visibility:visible!important}'  
     ].join('');  
-  
     var allGenres = {  
         28: 'Боевик', 12: 'Приключения', 16: 'Мультфильм', 35: 'Комедия',  
         80: 'Криминал', 99: 'Документальный', 18: 'Драма', 10751: 'Семейный',  
@@ -63,12 +60,10 @@
         10764: 'Реалити-шоу', 10765: 'НФ и Фэнтези', 10766: 'Мыльная опера',  
         10767: 'Ток-шоу', 10768: 'Война и Политика'  
     };  
-  
     var inFlight = {};  
     var mutationObserver = null;  
     var active = false;  
     var network = new Lampa.Reguest();  
-  
     function initFloatingMenu() {  
         if (!Lampa.Platform.screen('tv')) return;  
         if (!document.getElementById('floating-menu-plugin')) {  
@@ -86,7 +81,6 @@
         });  
         update();  
     }  
-  
     function relocateExisting(card) {  
         var view = card.querySelector('.card__view');  
         if (!view) return;  
@@ -94,36 +88,26 @@
         var badge = card.querySelector('.card__badge');  
         var badgeRight = card.querySelector('.card__badge-right');  
         if (!statusRow || !badge || !badgeRight) return;  
-  
         var status = view.querySelector(':scope>.card__status');  
         var type = view.querySelector(':scope>.card__type');  
         if (status) statusRow.appendChild(status);  
         if (type) badge.insertBefore(type, badgeRight);  
-  
-        // Собираем все quality/vote по всей карточке — откуда бы их ни добавили  
-        // (Лампа, другие плагины, .card__bottom-info и т.д.)  
         var qualities = card.querySelectorAll('.card__quality');  
         var votes = card.querySelectorAll('.card__vote');  
-  
-        // Желаемый порядок: сначала качество, потом рейтинг  
         var desired = [];  
-        for (var i = 0; i < qualities.length; i++) desired.push(qualities[i]);  
-        for (var j = 0; j < votes.length; j++) desired.push(votes[j]);  
-  
-        // Если badgeRight уже содержит ровно эти элементы в этом порядке —  
-        // ничего не делаем, чтобы не порождать лишние мутации (защита от цикла)  
+        var i;  
+        for (i = 0; i < qualities.length; i++) desired.push(qualities[i]);  
+        for (i = 0; i < votes.length; i++) desired.push(votes[i]);  
         var current = badgeRight.children;  
         if (current.length === desired.length) {  
             var same = true;  
-            for (var k = 0; k < desired.length; k++) {  
-                if (current[k] !== desired[k]) { same = false; break; }  
+            for (i = 0; i < desired.length; i++) {  
+                if (current[i] !== desired[i]) { same = false; break; }  
             }  
             if (same) return;  
         }  
-  
-        for (var m = 0; m < desired.length; m++) badgeRight.appendChild(desired[m]);  
+        for (i = 0; i < desired.length; i++) badgeRight.appendChild(desired[i]);  
     }  
-  
     function processOverlay(card) {  
         if (!active) return;  
         var view = card.querySelector('.card__view');  
@@ -156,7 +140,6 @@
         else overlayTitle.style.display = 'none';  
         relocateExisting(card);  
     }  
-  
     function getLabel(d) {  
         if (!d || d.profile_path !== undefined || d.known_for_department) return '';  
         var isTv = !!(d.name || d.original_name);  
@@ -173,7 +156,6 @@
         if (isAnimation) return isTv ? 'Мультсериал' : 'Мультфильм';  
         return allGenres[ids[0]] || (isTv ? 'Сериал' : 'Фильм');  
     }  
-  
     function processLabel(card) {  
         if (!active || !card.card_data) return;  
         [].forEach.call(card.querySelectorAll('.card__type'), function (el) {  
@@ -192,7 +174,6 @@
         if (badge && badgeRight) badge.insertBefore(el, badgeRight);  
         else view.appendChild(el);  
     }  
-  
     function daysUntil(dateStr) {  
         if (!dateStr) return -1;  
         var today = new Date();  
@@ -201,7 +182,6 @@
         if (isNaN(time)) return -1;  
         return Math.round((time - today.getTime()) / 86400000);  
     }  
-  
     function formatDateLabel(dateStr, prefix) {  
         if (!dateStr) return prefix ? 'Премьера' : null;  
         var parts = dateStr.split('-');  
@@ -212,7 +192,6 @@
         if (days <= 30) return prefix + days + 'дн.';  
         return prefix + parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
-  
     function nextEpisodeSuffix(next) {  
         if (!next || !next.air_date) return '';  
         var parts = next.air_date.split('-');  
@@ -223,7 +202,6 @@
         if (days <= 30) return ' | ' + days + 'дн.';  
         return ' | ' + parts[2] + '.' + parts[1] + '.' + parts[0].slice(2);  
     }  
-  
     function buildEpisodeText(info) {  
         var last = info.last_episode_to_air;  
         var next = info.next_episode_to_air;  
@@ -273,7 +251,6 @@
         }  
         return seasonPart + ':' + episodePart + nextEpisodeSuffix(next);  
     }  
-  
     function getTVLabelInfo(info) {  
         var next = info.next_episode_to_air;  
         var status = info.status;  
@@ -307,7 +284,6 @@
         if (status === 'Planned') return { text: 'Запланировано' + (year ? ' ' + year : ''), icon: '❱', color: '#E040FB' };  
         return { text: episodeText, icon: '⏯︎', color: '#40C4FF' };  
     }  
-  
     function getMovieLabelInfo(info) {  
         var status = info.status;  
         var releaseDate = info.release_date;  
@@ -321,7 +297,6 @@
         if (status === 'Canceled') return { text: 'Отменён', icon: '✘', color: '#FF5252' };  
         return null;  
     }  
-  
     function applyLabel(cardElem, info, isTV) {  
         if (!active || cardElem._tvsDone) return;  
         cardElem._tvsDone = true;  
@@ -345,7 +320,6 @@
         if (statusRow) statusRow.appendChild(label);  
         else viewElem.appendChild(label);  
     }  
-  
     function loadCardStatus(cardElem, data) {  
         if (!active || cardElem._tvsDone) return;  
         if (data.known_for_department !== undefined || (data.profile_path && !data.poster_path && !data.backdrop_path)) {  
@@ -376,13 +350,11 @@
             { cache: { life: 1440 }, timeout: 10000 }  
         );  
     }  
-  
     function onCardVisible() {  
         this.removeEventListener('visible', onCardVisible);  
         if (!active || this._tvsDone) return;  
         if (this.card_data) loadCardStatus(this, this.card_data);  
     }  
-  
     function handleCard(card) {  
         if (!active || card._tvsAttached) return;  
         card._tvsAttached = true;  
@@ -397,7 +369,6 @@
             card.addEventListener('visible', onCardVisible);  
         }  
     }  
-  
     function findParentCard(node) {  
         var el = node.parentNode;  
         while (el && el !== document.body) {  
@@ -406,22 +377,18 @@
         }  
         return null;  
     }  
-  
     function processNode(node) {  
         if (node.nodeType !== 1 || !node.isConnected) return;  
         if (node.classList && node.classList.contains('card')) {  
             handleCard(node);  
         } else {  
             var parentCard = findParentCard(node);  
-            // Не реагируем на свои же перемещения внутри badge-right —  
-            // иначе получим бесконечный цикл мутаций  
             if (parentCard && !(node.parentNode && node.parentNode.classList && node.parentNode.classList.contains('card__badge-right'))) {  
                 relocateExisting(parentCard);  
             }  
         }  
         if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
     }  
-  
     function initCards() {  
         if (!active) return;  
         if (!mutationObserver) {  
@@ -436,7 +403,6 @@
         mutationObserver.observe(document.body, { childList: true, subtree: true });  
         [].forEach.call(document.querySelectorAll('.card'), handleCard);  
     }  
-  
     function destroyCards() {  
         active = false;  
         inFlight = {};  
@@ -450,7 +416,6 @@
         [].forEach.call(document.querySelectorAll('.card__overlay'), function (el) { el.parentNode.removeChild(el); });  
         [].forEach.call(document.querySelectorAll('.card[data-list-card]'), function (el) { el.removeAttribute('data-list-card'); });  
     }  
-  
     function start() {  
         if (active) return;  
         active = true;  
@@ -461,7 +426,6 @@
         initFloatingMenu();  
         initCards();  
     }  
-  
     Lampa.Listener.follow('app', function (e) {  
         if (e.type === 'ready') start();  
         if (e.type === 'destroy') destroyCards();  
