@@ -60,11 +60,7 @@
         10764: 'Реалити-шоу', 10765: 'НФ и Фэнтези', 10766: 'Мыльная опера',  
         10767: 'Ток-шоу', 10768: 'Война и Политика'  
     };  
-    var WAIT_TICK = 250;  
-    var WAIT_TIMEOUT = 10000;  
     var inFlight = {};  
-    var waitingCards = [];  
-    var waitingTimer = null;  
     var mutationObserver = null;  
     var active = false;  
     var network = new Lampa.Reguest();  
@@ -102,10 +98,10 @@
         if (vote) badgeRight.appendChild(vote);  
     }  
     function processOverlay(card) {  
-        if (!active || !card.card_data) return;  
+        if (!active) return;  
         var view = card.querySelector('.card__view');  
         if (!view || view.querySelector('.card__overlay')) return;  
-        var data = card.card_data;  
+        var data = card.card_data || {};  
         var overlay = document.createElement('div');  
         overlay.className = 'card__overlay';  
         var overlayTitle = document.createElement('div');  
@@ -343,63 +339,22 @@
             { cache: { life: 1440 }, timeout: 10000 }  
         );  
     }  
-    function onCardDataReady(card) {  
-        processOverlay(card);  
-        processLabel(card);  
-        if (card.card_data) loadCardStatus(card, card.card_data);  
-    }  
-    function queueWaitingCard(card) {  
-        if (card._tvsWait) return;  
-        card._tvsWait = true;  
-        card._tvsWaitSince = Date.now();  
-        waitingCards.push(card);  
-        if (!waitingTimer) {  
-            waitingTimer = setInterval(function () {  
-                var now = Date.now();  
-                for (var i = waitingCards.length - 1; i >= 0; i--) {  
-                    var c = waitingCards[i];  
-                    if (!active || now - c._tvsWaitSince > WAIT_TIMEOUT) {  
-                        c._tvsWait = false;  
-                        waitingCards.splice(i, 1);  
-                        continue;  
-                    }  
-                    if (c.card_data) {  
-                        c._tvsWait = false;  
-                        waitingCards.splice(i, 1);  
-                        onCardDataReady(c);  
-                    }  
-                }  
-                if (!waitingCards.length) {  
-                    clearInterval(waitingTimer);  
-                    waitingTimer = null;  
-                }  
-            }, WAIT_TICK);  
-        }  
-    }  
     function onCardVisible() {  
         this.removeEventListener('visible', onCardVisible);  
         if (!active || this._tvsDone) return;  
-        if (this.card_data) {  
-            processOverlay(this);  
-            processLabel(this);  
-            loadCardStatus(this, this.card_data);  
-        } else {  
-            queueWaitingCard(this);  
-        }  
+        if (this.card_data) loadCardStatus(this, this.card_data);  
     }  
     function handleCard(card) {  
         if (!active || card._tvsAttached) return;  
         card._tvsAttached = true;  
         if (!card.getAttribute('data-list-card')) {  
             card.setAttribute('data-list-card', '1');  
-        }  
-        if (card.card_data) {  
             processOverlay(card);  
-            processLabel(card);  
-            if (card.called_visible) loadCardStatus(card, card.card_data);  
-            else card.addEventListener('visible', onCardVisible);  
+        }  
+        processLabel(card);  
+        if (card.called_visible) {  
+            if (card.card_data) loadCardStatus(card, card.card_data);  
         } else {  
-            queueWaitingCard(card);  
             card.addEventListener('visible', onCardVisible);  
         }  
     }  
@@ -412,7 +367,7 @@
         return null;  
     }  
     function processNode(node) {  
-        if (node.nodeType !== 1) return;  
+        if (node.nodeType !== 1 || !node.isConnected) return;  
         if (node.classList && node.classList.contains('card')) {  
             handleCard(node);  
         } else {  
@@ -438,8 +393,6 @@
     function destroyCards() {  
         active = false;  
         inFlight = {};  
-        waitingCards = [];  
-        if (waitingTimer) { clearInterval(waitingTimer); waitingTimer = null; }  
         if (mutationObserver) { mutationObserver.disconnect(); mutationObserver = null; }  
         document.body.classList.remove('iface');  
         var styleCards = document.getElementById('floating-cards-plugin');  
