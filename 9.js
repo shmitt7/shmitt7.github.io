@@ -95,23 +95,33 @@
         var badgeRight = card.querySelector('.card__badge-right');  
         if (!statusRow || !badge || !badgeRight) return;  
   
-        // статус и тип — переносим из view  
         var status = view.querySelector(':scope>.card__status');  
         var type = view.querySelector(':scope>.card__type');  
         if (status) statusRow.appendChild(status);  
         if (type) badge.insertBefore(type, badgeRight);  
   
-        // Собираем ВСЕ quality/vote по всей карточке — откуда бы их ни добавили  
+        // Собираем все quality/vote по всей карточке — откуда бы их ни добавили  
         // (Лампа, другие плагины, .card__bottom-info и т.д.)  
         var qualities = card.querySelectorAll('.card__quality');  
         var votes = card.querySelectorAll('.card__vote');  
   
-        // Фиксированный порядок: сначала качество, потом рейтинг.  
-        // appendChild на существующем ребёнке перемещает его в конец,  
-        // поэтому после каждого вызова порядок всегда quality -> vote.  
-        // Если рейтинга нет — качество остаётся единственным справа.  
-        for (var i = 0; i < qualities.length; i++) badgeRight.appendChild(qualities[i]);  
-        for (var j = 0; j < votes.length; j++) badgeRight.appendChild(votes[j]);  
+        // Желаемый порядок: сначала качество, потом рейтинг  
+        var desired = [];  
+        for (var i = 0; i < qualities.length; i++) desired.push(qualities[i]);  
+        for (var j = 0; j < votes.length; j++) desired.push(votes[j]);  
+  
+        // Если badgeRight уже содержит ровно эти элементы в этом порядке —  
+        // ничего не делаем, чтобы не порождать лишние мутации (защита от цикла)  
+        var current = badgeRight.children;  
+        if (current.length === desired.length) {  
+            var same = true;  
+            for (var k = 0; k < desired.length; k++) {  
+                if (current[k] !== desired[k]) { same = false; break; }  
+            }  
+            if (same) return;  
+        }  
+  
+        for (var m = 0; m < desired.length; m++) badgeRight.appendChild(desired[m]);  
     }  
   
     function processOverlay(card) {  
@@ -402,10 +412,12 @@
         if (node.classList && node.classList.contains('card')) {  
             handleCard(node);  
         } else {  
-            // Любая нода внутри карточки (в т.ч. .card__quality/.card__vote,  
-            // добавленные Лампой или другими плагинами) — пересобираем порядок.  
             var parentCard = findParentCard(node);  
-            if (parentCard) relocateExisting(parentCard);  
+            // Не реагируем на свои же перемещения внутри badge-right —  
+            // иначе получим бесконечный цикл мутаций  
+            if (parentCard && !(node.parentNode && node.parentNode.classList && node.parentNode.classList.contains('card__badge-right'))) {  
+                relocateExisting(parentCard);  
+            }  
         }  
         if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
     }  
