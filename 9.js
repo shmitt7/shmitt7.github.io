@@ -2,7 +2,6 @@
     if (window.kpRating) return;  
     window.kpRating = true;  
   
-    var API_KEY = '14342b35-714b-449d-bf10-30d0d9ac22e6';  
     var TTL = 15 * 24 * 60 * 60 * 1000; // 15 дней  
     var net = new Lampa.Reguest();  
     var cache = Lampa.Storage.cache('kp_rating', 500, {});  
@@ -20,38 +19,30 @@
   
     // Шаг 2: рейтинг по KP ID  
     function rating(kid, tmdbId, cb) {  
-        net.silent('https://rating.kinopoisk.ru/' + kid + '.xml', function (xml) {  
+        net.native('https://rating.kinopoisk.ru/' + kid + '.xml', function (xml) {  
             var kp = 0;  
             try { kp = parseFloat($($.parseXML(xml)).find('kp_rating').text()) || 0; } catch (e) {}  
             save(tmdbId, kid, kp);  
             cb(kp);  
-        }, function () { cb(0); }, false, { dataType: 'text' });  
+        }, function () { cb(0); }, false, { dataType: 'text', timeout: 8000 });  
     }  
   
-    // Шаг 1: найти KP ID, затем рейтинг  
+    // Шаг 1: найти KP ID через поиск Кинопоиска, затем рейтинг  
     function fetch(movie, cb) {  
-    var c = cache[movie.id];  
-    if (c && Date.now() - c.t < TTL) {  
-        if (c.kp > 0) return cb(c.kp);  
-        if (c.kid) return rating(c.kid, movie.id, cb);  
-    }  
-    var q = (movie.title || movie.name || '').replace(/[^\wа-яё\s]/gi, ' ').replace(/\s+/g, ' ').trim();  
-    var year = parseInt((movie.release_date || movie.first_air_date || '').slice(0, 4));  
-    net.silent('https://www.kinopoisk.ru/index.php?kp_query=' + encodeURIComponent(q),  
-        function (html) {  
-            var kid = 0;  
-            // ищем ссылки /film/ID/ или /series/ID/, предпочитая совпадение по году  
-            var re = /\/(?:film|series)\/(\d+)\/[^"]*[\s\S]{0,500}?(19|20)\d{2}/g, m, best = 0;  
-            while ((m = re.exec(html))) {  
-                var y = parseInt(m[0].match(/(19|20)\d{2}/)[0]);  
-                if (!kid) kid = parseInt(m[1]);  
-                if (year && Math.abs(y - year) <= 1) { best = parseInt(m[1]); break; }  
-            }  
-            kid = best || kid;  
-            if (kid) rating(kid, movie.id, cb);  
-            else cb(0);  
-        },  
-        function () { cb(0); }, false, { dataType: 'text' });  
+        var c = cache[movie.id];  
+        if (c && Date.now() - c.t < TTL) {  
+            if (c.kp > 0) return cb(c.kp);  
+            if (c.kid) return rating(c.kid, movie.id, cb);  
+        }  
+        var q = (movie.title || movie.name || '').replace(/[^\wа-яё\s]/gi, ' ').replace(/\s+/g, ' ').trim();  
+        if (!q) return cb(0);  
+        net.native('https://www.kinopoisk.ru/index.php?kp_query=' + encodeURIComponent(q),  
+            function (html) {  
+                var m = html.match(/\/(?:film|series)\/(\d+)\//);  
+                if (m) rating(parseInt(m[1]), movie.id, cb);  
+                else cb(0);  
+            },  
+            function () { cb(0); }, false, { dataType: 'text', timeout: 8000 });  
     }  
   
     // Карточка в списке: заменяем TMDB на KP  
