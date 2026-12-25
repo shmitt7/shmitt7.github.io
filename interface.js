@@ -88,13 +88,13 @@
         var badge = card.querySelector('.card__badge');  
         var badgeRight = card.querySelector('.card__badge-right');  
         if (!statusRow || !badge || !badgeRight) return;  
-        var status = view.querySelector(':scope>.card__status');  
-        var type = view.querySelector(':scope>.card__type');  
-        var quality = view.querySelector(':scope>.card__quality');  
-        var vote = view.querySelector(':scope>.card__vote');  
-        if (status) statusRow.appendChild(status);  
-        if (type) badge.insertBefore(type, badgeRight);  
-        if (quality) badgeRight.insertBefore(quality, vote && vote.parentNode === badgeRight ? vote : null);  
+        var status = view.querySelector('.card__status');  
+        var type = view.querySelector('.card__type');  
+        var quality = card.querySelector('.card__quality');  
+        var vote = card.querySelector('.card__vote');  
+        if (status && status.parentNode !== statusRow) statusRow.appendChild(status);  
+        if (type && type.parentNode !== badge) badge.insertBefore(type, badgeRight);  
+        if (quality) badgeRight.appendChild(quality);  
         if (vote) badgeRight.appendChild(vote);  
     }  
     function processOverlay(card) {  
