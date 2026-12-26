@@ -90,12 +90,23 @@
         if (!statusRow || !badge || !badgeRight) return;  
         var status = view.querySelector(':scope>.card__status');  
         var type = view.querySelector(':scope>.card__type');  
-        var quality = view.querySelector(':scope>.card__quality');  
-        var vote = view.querySelector(':scope>.card__vote');  
         if (status) statusRow.appendChild(status);  
         if (type) badge.insertBefore(type, badgeRight);  
-        if (quality) badgeRight.insertBefore(quality, vote && vote.parentNode === badgeRight ? vote : null);  
-        if (vote) badgeRight.appendChild(vote);  
+        var qualities = card.querySelectorAll('.card__quality');  
+        var votes = card.querySelectorAll('.card__vote');  
+        var desired = [];  
+        var i;  
+        for (i = 0; i < qualities.length; i++) desired.push(qualities[i]);  
+        for (i = 0; i < votes.length; i++) desired.push(votes[i]);  
+        var current = badgeRight.children;  
+        if (current.length === desired.length) {  
+            var same = true;  
+            for (i = 0; i < desired.length; i++) {  
+                if (current[i] !== desired[i]) { same = false; break; }  
+            }  
+            if (same) return;  
+        }  
+        for (i = 0; i < desired.length; i++) badgeRight.appendChild(desired[i]);  
     }  
     function processOverlay(card) {  
         if (!active) return;  
@@ -372,7 +383,9 @@
             handleCard(node);  
         } else {  
             var parentCard = findParentCard(node);  
-            if (parentCard && parentCard.getAttribute('data-list-card')) relocateExisting(parentCard);  
+            if (parentCard && !(node.parentNode && node.parentNode.classList && node.parentNode.classList.contains('card__badge-right'))) {  
+                relocateExisting(parentCard);  
+            }  
         }  
         if (node.querySelectorAll) [].forEach.call(node.querySelectorAll('.card'), handleCard);  
     }  
