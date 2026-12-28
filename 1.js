@@ -26,7 +26,7 @@
     var CYRILLIC = /[\u0400-\u04FF]/;  
     var LATIN = /[A-Za-z\u00C0-\u024F]/;  
     var DIGIT = /[0-9]/;  
-    var SKIP_URL = /search\/|person\/|collection\/|\/credits/;  
+    var SKIP_URL = /search\/|person\/|collection\/|\/credits|\/videos/;  
     var LANGS = ['en', 'ru'];  
     function pluginKey(plugin) {  
         return keyPrefix + encodeURIComponent(plugin.url).slice(0, 60);  
