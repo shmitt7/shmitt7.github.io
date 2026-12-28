@@ -198,47 +198,63 @@
     function cubLoader(url, page, ok, fail) {  
         loadCubLine(page, function (data) { data ? ok(data) : fail(); });  
     }  
-    function kpLine(type, title) {  
-        return function (done) {  
-            loadKpLine(type, 1, function (data) {  
-                if (!data || !data.results.length) { done(); return; }  
-                done({title: title, url: type, results: data.results, total_pages: 2, params: {emit: {onlyMore: function () {  
-                    Lampa.Activity.push({url: type, title: title, component: 'kinopoisk_category', page: 1});  
-                }}}});  
-            });  
-        };  
-    }  
-    function cubLine(done) {  
-        if (Lampa.Storage.field('source') === 'cub') { done(); return; }  
-        loadCubLine(1, function (data) {  
-            if (!data || !data.results.length) { done(); return; }  
-            done({title: 'Сейчас смотрят CUB', url: 'cub_now_watching', results: data.results, total_pages: 2, params: {emit: {onlyMore: function () {  
-                Lampa.Activity.push({url: 'cub_now_watching', title: 'Сейчас смотрят CUB', component: 'cub_now_watching_category', page: 1});  
-            }}}});  
+    // --- ContentRows: каждая строка регистрируется отдельно, без патча Lampa.Api.main ---  
+    function registerKpRow(name, type, title, index) {  
+        Lampa.ContentRows.add({  
+            name: name,  
+            title: title,  
+            index: index,  
+            screen: ['main'],  
+            call: function (params, screen) {  
+                return function (done) {  
+                    loadKpLine(type, 1, function (data) {  
+                        if (!data || !data.results.length) { done(); return; }  
+                        done({  
+                            title: title,  
+                            results: data.results,  
+                            total_pages: 2,  
+                            params: {  
+                                emit: {  
+                                    onlyMore: function () {  
+                                        Lampa.Activity.push({url: type, title: title, component: 'kinopoisk_category', page: 1});  
+                                    }  
+                                }  
+                            }  
+                        });  
+                    });  
+                };  
+            }  
         });  
     }  
-    function patchMain() {  
-        var original_main = Lampa.Api.main;  
-        Lampa.Api.main = function (params, oncomplite, onerror) {  
-            return original_main(params, function (results) {  
-                results = results || [];  
-                var status = new Lampa.Status(4);  
-                var lines = [];  
-                status.onComplite = function () {  
-                    var insertAt = results.length;  
-                    for (var i = 0; i < results.length; i++) {  
-                        if (results[i] && results[i].title === Lampa.Lang.translate('title_popular_movie')) { insertAt = i; break; }  
-                    }  
-                    var extra = lines.filter(Boolean);  
-                    results.splice.apply(results, [insertAt, 0].concat(extra));  
-                    oncomplite(results);  
+    function registerCubRow(index) {  
+        var name = 'cub_now_watching';  
+        var title = 'Сейчас смотрят CUB';  
+        Lampa.ContentRows.add({  
+            name: name,  
+            title: title,  
+            index: index,  
+            screen: ['main'],  
+            call: function (params, screen) {  
+                if (Lampa.Storage.field('source') === 'cub') return;  
+                return function (done) {  
+                    loadCubLine(1, function (data) {  
+                        if (!data || !data.results.length) { done(); return; }  
+                        done({  
+                            title: title,  
+                            results: data.results,  
+                            total_pages: 2,  
+                            params: {  
+                                emit: {  
+                                    onlyMore: function () {  
+                                        Lampa.Activity.push({url: name, title: title, component: 'cub_now_watching_category', page: 1});  
+                                    }  
+                                }  
+                            }  
+                        });  
+                    });  
                 };  
-                cubLine(function (line) { lines[0] = line; status.append('cub', true); });  
-                kpLine('TOP_POPULAR_ALL', 'Сейчас смотрят Кинопоиск')(function (line) { lines[1] = line; status.append('kp1', true); });  
-                kpLine('TOP_250_MOVIES', 'Топ 250 фильмов Кинопоиск')(function (line) { lines[2] = line; status.append('kp2', true); });  
-                kpLine('TOP_250_TV_SHOWS', 'Топ 250 сериалов Кинопоиск')(function (line) { lines[3] = line; status.append('kp3', true); });  
-            }, onerror);  
-        };  
+            }  
+        });  
     }  
     function runTweaks() {  
         document.head.insertAdjacentHTML('beforeend', '<style>.head .open--broadcast,.head .open--profile,.head .notice--icon{display:none!important}.button--options{display:none!important}</style>');  
@@ -254,7 +270,11 @@
         });  
         Lampa.Component.add('kinopoisk_category', categoryComponent(kpLoader));  
         Lampa.Component.add('cub_now_watching_category', categoryComponent(cubLoader));  
-        patchMain();  
+  
+        registerCubRow(1);  
+        registerKpRow('kp_top_popular', 'TOP_POPULAR_ALL', 'Сейчас смотрят Кинопоиск', 2);  
+        registerKpRow('kp_top_250_movies', 'TOP_250_MOVIES', 'Топ 250 фильмов Кинопоиск', 3);  
+        registerKpRow('kp_top_250_tv', 'TOP_250_TV_SHOWS', 'Топ 250 сериалов Кинопоиск', 4);  
     }  
     function start() {  
         Lampa.SettingsApi.addComponent({  
