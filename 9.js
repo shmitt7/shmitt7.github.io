@@ -1,6 +1,6 @@
 (function(){  
 function startPlugin(){  
-    var manifest = { type: 'video', version: '3.0.0', name: 'Трейлеры RU', description: 'Трейлеры Lampa + поиск на внешнем сервере' };  
+    var manifest = { type: 'video', version: '3.1.0', name: 'Трейлеры RU', description: 'Трейлеры Lampa + поиск на внешнем сервере' };  
     Lampa.Manifest.plugins = manifest;  
     var PIPED_URL = 'https://api.piped.private.coffee';  
     function parsePiped(json){  
@@ -66,9 +66,9 @@ function startPlugin(){
         result = result.concat(enLang);  
         return result;  
     }  
-    function openSelect(items, render){  
+    function openSelect(items){  
         Lampa.Select.show({  
-            title: 'YouTube - ' + Lampa.Lang.translate('title_trailers'),  
+            title: 'YouTube - ' + Lampa.Lang.translate('full_trailers'),  
             items: items,  
             onSelect: function(a){  
                 Lampa.Controller.toggle('content');  
@@ -101,19 +101,19 @@ function startPlugin(){
                     var combined = nativeItems.slice();  
                     if (combined.length && serverItems.length) combined.push({ title: 'С сервера', separator: true });  
                     combined = combined.concat(serverItems);  
-                    openSelect(combined, render);  
+                    openSelect(combined);  
                 }, function(){  
-                    if (nativeItems.length) openSelect(nativeItems, render);  
+                    if (nativeItems.length) openSelect(nativeItems);  
                     else Lampa.Noty.show('Трейлеры не найдены');  
                 });  
             });  
         }  
         else{  
-            var btn = $('<div class="full-start__button selector view--trailers_ru" data-subtitle="YouTube"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M23 7.2s-.2-1.6-.9-2.3c-.9-.9-1.9-.9-2.4-1C16.6 3.5 12 3.5 12 3.5s-4.6 0-7.7.4c-.5.1-1.5.1-2.4 1-.7.7-.9 2.3-.9 2.3S.8 9.1.8 11v1.8c0 1.9.2 3.8.2 3.8s.2 1.6.9 2.3c.9.9 2 .9 2.5 1 1.8.2 7.6.4 7.6.4s4.6 0 7.7-.4c.5-.1 1.5-.1 2.4-1 .7-.7.9-2.3.9-2.3s.2-1.9.2-3.8V11c0-1.9-.2-3.8-.2-3.8zM9.8 15.1V8.4l6.2 3.4-6.2 3.3z" fill="currentColor"/></svg><span>Трейлеры RU</span></div>');  
+            var btn = $('<div class="full-start__button selector view--trailer"><svg><use xlink:href="#sprite-trailer"></use></svg><span>' + Lampa.Lang.translate('full_trailers') + '</span></div>');  
             btn.on('hover:enter', function(){  
                 Lampa.Noty.show('Поиск трейлеров: ' + query);  
                 searchYouTube(query, function(videos){  
-                    openSelect(serverItemsToSelect(videos), render);  
+                    openSelect(serverItemsToSelect(videos));  
                 }, function(){  
                     Lampa.Noty.show('Трейлеры не найдены');  
                 });  
