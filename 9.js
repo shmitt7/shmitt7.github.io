@@ -4,9 +4,9 @@
   
     var manifest = {  
         type: 'video',  
-        version: '1.3.0',  
+        version: '1.4.0',  
         name: 'Трейлеры RU',  
-        description: 'Поиск русских трейлеров на YouTube (Piped + Invidious)'  
+        description: 'Диагностический поиск русских трейлеров на YouTube (Piped + Invidious, все зеркала параллельно)'  
     };  
   
     var LOG_PREFIX = 'TrailersRU';  
@@ -34,14 +34,7 @@
         'https://invidious.f5.si'  
     ];  
   
-    // Если direct-запрос даёт status:0 (похоже на CORS/блокировку),  
-    // пробуем ещё раз через публичный CORS-proxy, прежде чем переходить к следующему зеркалу.  
-    // Можно отключить, выставив CORS_PROXY = null.  
-    var CORS_PROXY = 'https://corsproxy.io/?url=';  
-  
-    function withProxy(url) {  
-        return CORS_PROXY + encodeURIComponent(url);  
-    }  
+    var MAX_PER_SERVER = 5;  
   
     // Приводим ответ Piped к единому формату  
     function parsePiped(json) {  
@@ -49,7 +42,7 @@
   
         return items.filter(function (v) {  
             return v.type === 'stream' && v.url && v.url.indexOf('v=') > -1;  
-        }).slice(0, 5).map(function (v) {  
+        }).slice(0, MAX_PER_SERVER).map(function (v) {  
             return {  
                 videoId: v.url.split('v=')[1].split('&')[0],  
                 title: v.title,  
@@ -63,7 +56,7 @@
     function parseInvidious(json) {  
         return (json || []).filter(function (v) {  
             return v.type === 'video' && v.videoId;  
-        }).slice(0, 5).map(function (v) {  
+        }).slice(0, MAX_PER_SERVER).map(function (v) {  
             return {  
                 videoId: v.videoId,  
                 title: v.title,  
@@ -73,90 +66,116 @@
         });  
     }  
   
-    function sourceLabel(index) {  
-        if (index < PIPED.length) return 'Piped:' + PIPED[index];  
-        return 'Invidious:' + INVIDIOUS[index - PIPED.length];  
+    // Единый список всех серверов с их типом/парсером/URL-строителем  
+    function buildServerList() {  
+        var list = [];  
+  
+        PIPED.forEach(function (base) {  
+            list.push({  
+                name: 'Piped: ' + base,  
+                buildUrl: function (query) {  
+                    return base + '/search?q=' + encodeURIComponent(query) + '&filter=videos';  
+                },  
+                parser: parsePiped  
+            });  
+        });  
+  
+        INVIDIOUS.forEach(function (base) {  
+            list.push({  
+                name: 'Invidious: ' + base,  
+                buildUrl: function (query) {  
+                    return base + '/api/v1/search?q=' + encodeURIComponent(query) + '&type=video&region=RU';  
+                },  
+                parser: parseInvidious  
+            });  
+        });  
+  
+        return list;  
     }  
   
-    function buildUrl(index) {  
-        var query;  
+    // Опрашивает ВСЕ серверы параллельно, не останавливаясь на первом успехе.  
+    // Вызывает oncomplite(report) один раз, когда все 9 ответов (успех/ошибка/пусто) получены.  
+    // report — массив вида:  
+    // [{ name, ok, items: [...], reason, time }, ...]  — длина = количеству серверов  
+    function searchAllServers(query, oncomplite) {  
+        var servers = buildServerList();  
+        var pending = servers.length;  
+        var report = new Array(servers.length);  
   
-        if (index < PIPED.length) {  
-            return { base: PIPED[index], parser: parsePiped };  
-        } else if (index - PIPED.length < INVIDIOUS.length) {  
-            return { base: INVIDIOUS[index - PIPED.length], parser: parseInvidious };  
-        }  
-        return null;  
-    }  
+        log('запуск параллельного опроса', servers.length, 'серверов для:', query);  
   
-    var diagnostics = [];  
+        servers.forEach(function (server, idx) {  
+            var url = server.buildUrl(query);  
+            var start_time = Date.now();  
   
-    function doRequest(url, source, parser, query, onSuccessItems, onFail, viaProxy) {  
-        var start_time = Date.now();  
+            log('[' + (idx + 1) + '/' + servers.length + ']', 'trying', server.name, url);  
   
-        Lampa.Network.silent(url, function (json) {  
-            var items;  
-            var time = (Date.now() - start_time) + 'ms';  
+            function done(entry) {  
+                entry.name = server.name;  
+                entry.time = (Date.now() - start_time) + 'ms';  
+                report[idx] = entry;  
   
-            try {  
-                items = parser(json);  
-            } catch (e) {  
-                items = [];  
-                log('parse error from', source, viaProxy ? '(via proxy)' : '', 'time:', time, e.message);  
-                diagnostics.push({ source: source, ok: false, reason: 'parse_error: ' + e.message, time: time, proxy: !!viaProxy });  
-                return onFail();  
+                log('[' + (idx + 1) + '/' + servers.length + ']', server.name,  
+                    entry.ok ? ('OK items=' + entry.items.length) : ('FAIL reason=' + entry.reason),  
+                    'time:', entry.time);  
+  
+                if (--pending === 0) oncomplite(report);  
             }  
   
-            if (items.length) {  
-                log('success from', source, viaProxy ? '(via proxy)' : '', 'items:', items.length, 'time:', time);  
-                diagnostics.push({ source: source, ok: true, items: items.length, time: time, proxy: !!viaProxy });  
-                onSuccessItems(items);  
+            Lampa.Network.silent(url, function (json) {  
+                var items;  
+  
+                try {  
+                    items = server.parser(json);  
+                } catch (e) {  
+                    return done({ ok: false, items: [], reason: 'parse_error: ' + e.message });  
+                }  
+  
+                if (items.length) done({ ok: true, items: items });  
+                else done({ ok: false, items: [], reason: 'empty_result' });  
+            }, function (jqXHR, exception) {  
+                var status = jqXHR && jqXHR.status;  
+                done({ ok: false, items: [], reason: 'http_' + status + '_' + exception });  
+            }, null, { timeout: 10000 });  
+        });  
+    }  
+  
+    // Строит плоский список для Lampa.Select.show: заголовок-разделитель на каждый сервер,  
+    // затем до 5 его видео (или одна строка "ничего не найдено / ошибка" вместо них).  
+    function buildFlatSelectItems(report) {  
+        var items = [];  
+  
+        report.forEach(function (entry) {  
+            // Заголовок-сервер (не кликабельный результат, просто разделитель-метка)  
+            items.push({  
+                title: (entry.ok ? '✅ ' : '❌ ') + entry.name + ' — ' + entry.time,  
+                subtitle: entry.ok ? (entry.items.length + ' видео найдено') : ('ошибка: ' + entry.reason),  
+                separator: true,  
+                selectable: false  
+            });  
+  
+            if (entry.ok && entry.items.length) {  
+                entry.items.forEach(function (v) {  
+                    items.push({  
+                        title: '    ' + (v.title || '').slice(0, 80),  
+                        subtitle: (v.author || '') + (v.publishedText ? ' — ' + v.publishedText : ''),  
+                        id: v.videoId,  
+                        url: 'https://www.youtube.com/watch?v=' + v.videoId,  
+                        youtube: true,  
+                        icon: '<img class="size-youtube" src="https://img.youtube.com/vi/' + v.videoId + '/default.jpg" />',  
+                        template: 'selectbox_icon'  
+                    });  
+                });  
             } else {  
-                log('empty result from', source, viaProxy ? '(via proxy)' : '', 'time:', time);  
-                diagnostics.push({ source: source, ok: false, reason: 'empty_result', time: time, proxy: !!viaProxy });  
-                onFail();  
+                items.push({  
+                    title: '    (пусто)',  
+                    subtitle: entry.ok ? '' : entry.reason,  
+                    selectable: false  
+                });  
             }  
-        }, function (jqXHR, exception) {  
-            var time = (Date.now() - start_time) + 'ms';  
-            var status = jqXHR && jqXHR.status;  
+        });  
   
-            log('request failed from', source, viaProxy ? '(via proxy)' : '', 'status:', status, 'exception:', exception, 'time:', time);  
-            diagnostics.push({ source: source, ok: false, reason: 'http_' + status + '_' + exception, time: time, proxy: !!viaProxy });  
-  
-            // Если это похоже на CORS/блокировку (status 0) и прокси ещё не пробовали — пробуем через него  
-            if (!viaProxy && status === 0 && CORS_PROXY) {  
-                log('status 0 looks like CORS/block, retrying', source, 'via proxy');  
-                doRequest(withProxy(url), source, parser, query, onSuccessItems, onFail, true);  
-            } else {  
-                onFail();  
-            }  
-        }, null, { timeout: 10000 });  
-    }  
-  
-    function searchYouTube(query, oncomplite, onerror, index) {  
-        index = index || 0;  
-  
-        var target = buildUrl(index);  
-  
-        if (!target) {  
-            log('all sources exhausted for query:', query, diagnostics);  
-            return onerror();  
-        }  
-  
-        var source = sourceLabel(index);  
-        var url, parser = target.parser;  
-  
-        if (index < PIPED.length) {  
-            url = target.base + '/search?q=' + encodeURIComponent(query) + '&filter=videos';  
-        } else {  
-            url = target.base + '/api/v1/search?q=' + encodeURIComponent(query) + '&type=video&region=RU';  
-        }  
-  
-        log('trying', source, url);  
-  
-        doRequest(url, source, parser, query, oncomplite, function () {  
-            searchYouTube(query, oncomplite, onerror, index + 1);  
-        }, false);  
+        return items;  
     }  
   
     function showTrailers(movie) {  
@@ -165,28 +184,26 @@
         var year  = date ? date.split('-')[0] : '';  
         var query = (title + ' ' + year + ' трейлер на русском').trim();  
   
-        diagnostics = [];  
-  
-        Lampa.Noty.show('Поиск: ' + query);  
+        Lampa.Noty.show('Опрашиваю все серверы: ' + query);  
         log('search started:', query);  
   
-        searchYouTube(query, function (videos) {  
-            var items = videos.map(function (v) {  
-                return {  
-                    title: (v.title || '').slice(0, 80),  
-                    subtitle: (v.author || '') + (v.publishedText ? ' — ' + v.publishedText : ''),  
-                    id: v.videoId,  
-                    url: 'https://www.youtube.com/watch?v=' + v.videoId,  
-                    youtube: true,  
-                    icon: '<img class="size-youtube" src="https://img.youtube.com/vi/' + v.videoId + '/default.jpg" />',  
-                    template: 'selectbox_icon'  
-                };  
-            });  
+        searchAllServers(query, function (report) {  
+            var total_ok    = report.filter(function (e) { return e.ok; }).length;  
+            var total_items = report.reduce(function (sum, e) { return sum + (e.items ? e.items.length : 0); }, 0);  
+  
+            log('ИТОГО: серверов=' + report.length,  
+                'успешных=' + total_ok,  
+                'всего видео=' + total_items,  
+                'полный отчёт:', report);  
+  
+            var items = buildFlatSelectItems(report);  
   
             Lampa.Select.show({  
-                title: 'YouTube — ' + query,  
+                title: 'Диагностика — ' + query + ' (' + total_items + ' видео из ' + total_ok + '/' + report.length + ' серверов)',  
                 items: items,  
                 onSelect: function (a) {  
+                    if (!a.id) return; // клик по заголовку/пустой строке — игнорируем  
+  
                     Lampa.Controller.toggle('content');  
   
                     if (Lampa.Platform.is('android') &&  
@@ -194,16 +211,13 @@
                         Lampa.Android.openYoutube(a.id);  
                     } else {  
                         Lampa.Player.play(a);  
-                        Lampa.Player.playlist(items);  
+                        Lampa.Player.playlist(items.filter(function (x) { return x.id; }));  
                     }  
                 },  
                 onBack: function () {  
                     Lampa.Controller.toggle('content');  
                 }  
             });  
-        }, function () {  
-            log('no trailers found, diagnostics:', diagnostics);  
-            Lampa.Noty.show('Трейлеры не найдены');  
         });  
     }  
   
