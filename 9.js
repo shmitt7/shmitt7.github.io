@@ -45,14 +45,16 @@
         });  
     }  
     function keepItem(item) {  
-        if (item.media_type && item.media_type !== 'movie' && item.media_type !== 'tv') return true;  
-        if (item.gender !== undefined) return true;  
-        var title = item.title || item.name || '';  
-        var lang = item.original_language;  
-        if (CYRILLIC.test(title)) return true;  
-        if (LATIN.test(title)) return LANGS.indexOf(lang) !== -1;  
-        if (DIGIT.test(title)) return true;  
-        return false;  
+    var looksLikeCard = (item.id !== undefined) && (item.title !== undefined || item.name !== undefined) && (item.poster_path !== undefined || item.backdrop_path !== undefined);  
+    if (!looksLikeCard) return true;  
+    if (item.media_type && item.media_type !== 'movie' && item.media_type !== 'tv') return true;  
+    if (item.gender !== undefined) return true;  
+    var title = item.title || item.name || '';  
+    var lang = item.original_language;  
+    if (CYRILLIC.test(title)) return true;  
+    if (LATIN.test(title)) return LANGS.indexOf(lang) !== -1;  
+    if (DIGIT.test(title)) return true;  
+    return false;  
     }  
     function hideItems() {  
         $('.menu .menu__item[data-action="catalog"],.menu .menu__item[data-action="relise"],.menu .menu__item[data-action="timetable"],.menu .menu__item[data-action="about"],.menu .menu__item[data-action="mytorrents"]').remove();  
