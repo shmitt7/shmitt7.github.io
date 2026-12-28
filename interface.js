@@ -135,7 +135,8 @@
         overlay.appendChild(statusRow);  
         overlay.appendChild(badge);  
         view.appendChild(overlay);  
-        var title = data.title || data.name || '';  
+        var titleEl = card.querySelector('.card__title');  
+        var title = data.title || data.name || (titleEl ? titleEl.textContent : '') || '';  
         if (title) overlayTitle.textContent = title;  
         else overlayTitle.style.display = 'none';  
         relocateExisting(card);  
