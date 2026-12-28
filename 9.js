@@ -1,8 +1,5 @@
 (function(){  
     function startPlugin(){  
-        var manifest = { type: 'video', version: '3.3.0', name: 'Трейлеры RU', description: 'Трейлеры Lampa + поиск на внешнем сервере' };  
-        Lampa.Manifest.plugins = manifest;  
-  
         var PIPED_URL = 'https://api.piped.private.coffee';  
   
         function parsePiped(json){  
@@ -44,7 +41,6 @@
             });  
         }  
   
-        // Теперь возвращаем раздельно myLang и enLang, БЕЗ склейки через разделитель  
         function buildNativeGroups(videos){  
             var items = [];  
             if (!videos || !videos.results || !videos.results.length) return { myLang: [], enLang: [] };  
@@ -74,7 +70,6 @@
             return { myLang: myLang, enLang: enLang };  
         }  
   
-        // Склейка итогового списка: myLang -> serverItems -> enLang, с разделителями между непустыми группами  
         function combineGroups(myLang, serverItems, enLang){  
             var result = [];  
   
@@ -113,20 +108,15 @@
         }  
   
         function onButtonEnter(query, nativeGroups){  
-            Lampa.Noty.show('Поиск трейлеров: ' + query);  
-  
             var myLang = nativeGroups.myLang;  
             var enLang = nativeGroups.enLang;  
   
             searchYouTube(query, function(videos){  
-                var serverItems = serverItemsToSelect(videos);  
-                var combined = combineGroups(myLang, serverItems, enLang);  
-  
+                var combined = combineGroups(myLang, serverItemsToSelect(videos), enLang);  
                 if (combined.length) openSelect(combined);  
                 else Lampa.Noty.show('Трейлеры не найдены');  
             }, function(){  
                 var combined = combineGroups(myLang, [], enLang);  
-  
                 if (combined.length) openSelect(combined);  
                 else Lampa.Noty.show('Трейлеры не найдены');  
             });  
