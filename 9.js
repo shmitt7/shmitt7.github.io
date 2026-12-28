@@ -4,7 +4,7 @@
   
     var manifest = {  
         type: 'video',  
-        version: '1.2.0',  
+        version: '1.3.0',  
         name: 'Трейлеры RU',  
         description: 'Поиск русских трейлеров на YouTube (Piped + Invidious)'  
     };  
@@ -34,8 +34,14 @@
         'https://invidious.f5.si'  
     ];  
   
-    // Кэш результата последней диагностики (для окна настроек/отладки)  
-    var diagnostics = [];  
+    // Если direct-запрос даёт status:0 (похоже на CORS/блокировку),  
+    // пробуем ещё раз через публичный CORS-proxy, прежде чем переходить к следующему зеркалу.  
+    // Можно отключить, выставив CORS_PROXY = null.  
+    var CORS_PROXY = 'https://corsproxy.io/?url=';  
+  
+    function withProxy(url) {  
+        return CORS_PROXY + encodeURIComponent(url);  
+    }  
   
     // Приводим ответ Piped к единому формату  
     function parsePiped(json) {  
@@ -72,27 +78,21 @@
         return 'Invidious:' + INVIDIOUS[index - PIPED.length];  
     }  
   
-    function searchYouTube(query, oncomplite, onerror, index) {  
-        index = index || 0;  
-  
-        var url, parser, source;  
+    function buildUrl(index) {  
+        var query;  
   
         if (index < PIPED.length) {  
-            url = PIPED[index] + '/search?q=' + encodeURIComponent(query) + '&filter=videos';  
-            parser = parsePiped;  
+            return { base: PIPED[index], parser: parsePiped };  
         } else if (index - PIPED.length < INVIDIOUS.length) {  
-            url = INVIDIOUS[index - PIPED.length] + '/api/v1/search?q=' +  
-                encodeURIComponent(query) + '&type=video&region=RU';  
-            parser = parseInvidious;  
-        } else {  
-            log('all sources exhausted for query:', query, diagnostics);  
-            return onerror();  
+            return { base: INVIDIOUS[index - PIPED.length], parser: parseInvidious };  
         }  
+        return null;  
+    }  
   
-        source = sourceLabel(index);  
+    var diagnostics = [];  
+  
+    function doRequest(url, source, parser, query, onSuccessItems, onFail, viaProxy) {  
         var start_time = Date.now();  
-  
-        log('trying', source, url);  
   
         Lampa.Network.silent(url, function (json) {  
             var items;  
@@ -102,29 +102,61 @@
                 items = parser(json);  
             } catch (e) {  
                 items = [];  
-                log('parse error from', source, 'time:', time, e.message);  
-                diagnostics.push({ source: source, ok: false, reason: 'parse_error: ' + e.message, time: time });  
-                return searchYouTube(query, oncomplite, onerror, index + 1);  
+                log('parse error from', source, viaProxy ? '(via proxy)' : '', 'time:', time, e.message);  
+                diagnostics.push({ source: source, ok: false, reason: 'parse_error: ' + e.message, time: time, proxy: !!viaProxy });  
+                return onFail();  
             }  
   
             if (items.length) {  
-                log('success from', source, 'items:', items.length, 'time:', time);  
-                diagnostics.push({ source: source, ok: true, items: items.length, time: time });  
-                oncomplite(items);  
+                log('success from', source, viaProxy ? '(via proxy)' : '', 'items:', items.length, 'time:', time);  
+                diagnostics.push({ source: source, ok: true, items: items.length, time: time, proxy: !!viaProxy });  
+                onSuccessItems(items);  
             } else {  
-                log('empty result from', source, 'time:', time);  
-                diagnostics.push({ source: source, ok: false, reason: 'empty_result', time: time });  
-                searchYouTube(query, oncomplite, onerror, index + 1);  
+                log('empty result from', source, viaProxy ? '(via proxy)' : '', 'time:', time);  
+                diagnostics.push({ source: source, ok: false, reason: 'empty_result', time: time, proxy: !!viaProxy });  
+                onFail();  
             }  
         }, function (jqXHR, exception) {  
             var time = (Date.now() - start_time) + 'ms';  
             var status = jqXHR && jqXHR.status;  
   
-            log('request failed from', source, 'status:', status, 'exception:', exception, 'time:', time);  
-            diagnostics.push({ source: source, ok: false, reason: 'http_' + status + '_' + exception, time: time });  
+            log('request failed from', source, viaProxy ? '(via proxy)' : '', 'status:', status, 'exception:', exception, 'time:', time);  
+            diagnostics.push({ source: source, ok: false, reason: 'http_' + status + '_' + exception, time: time, proxy: !!viaProxy });  
   
-            searchYouTube(query, oncomplite, onerror, index + 1);  
+            // Если это похоже на CORS/блокировку (status 0) и прокси ещё не пробовали — пробуем через него  
+            if (!viaProxy && status === 0 && CORS_PROXY) {  
+                log('status 0 looks like CORS/block, retrying', source, 'via proxy');  
+                doRequest(withProxy(url), source, parser, query, onSuccessItems, onFail, true);  
+            } else {  
+                onFail();  
+            }  
         }, null, { timeout: 10000 });  
+    }  
+  
+    function searchYouTube(query, oncomplite, onerror, index) {  
+        index = index || 0;  
+  
+        var target = buildUrl(index);  
+  
+        if (!target) {  
+            log('all sources exhausted for query:', query, diagnostics);  
+            return onerror();  
+        }  
+  
+        var source = sourceLabel(index);  
+        var url, parser = target.parser;  
+  
+        if (index < PIPED.length) {  
+            url = target.base + '/search?q=' + encodeURIComponent(query) + '&filter=videos';  
+        } else {  
+            url = target.base + '/api/v1/search?q=' + encodeURIComponent(query) + '&type=video&region=RU';  
+        }  
+  
+        log('trying', source, url);  
+  
+        doRequest(url, source, parser, query, oncomplite, function () {  
+            searchYouTube(query, oncomplite, onerror, index + 1);  
+        }, false);  
     }  
   
     function showTrailers(movie) {  
