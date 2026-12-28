@@ -50,6 +50,7 @@
     var LANGS = ['en', 'ru'];  
     var KP_API_KEY = '14342b35-714b-449d-bf10-30d0d9ac22e6';  
     var KP_BASE = 'https://kinopoiskapiunofficial.tech/api/v2.2/films';  
+    var KP_DEBUG = true;  
     var kpTmdbCache = Lampa.Storage.cache('kp_tmdb_map', 500, {});  
     function pluginKey(plugin) {  
         return keyPrefix + encodeURIComponent(plugin.url).slice(0, 60);  
@@ -135,30 +136,55 @@
         });  
     }  
     function kpGet(path, cb, fail) {  
-        kpNetwork.silent(KP_BASE + path, function (json) { cb(json); }, function () { if (fail) fail(); }, false, { headers: { 'X-API-KEY': KP_API_KEY }, cache: { life: 1440 }, timeout: 8000 });  
+        kpNetwork.silent(KP_BASE + path, function (json) {  
+            if (KP_DEBUG) console.log('[KP] ok', path, json);  
+            cb(json);  
+        }, function (a, b) {  
+            if (KP_DEBUG) console.log('[KP] fail', path, a, b);  
+            if (fail) fail();  
+        }, false, { headers: { 'X-API-KEY': KP_API_KEY }, cache: { life: 1440 }, timeout: 8000 });  
     }  
     function kpRawItem(item) {  
         var isSeries = item.type === 'TV_SERIES' || item.type === 'MINI_SERIES';  
-        return { title: item.nameRu || item.nameOriginal || item.nameEn || '', year: item.year, isSeries: isSeries, kp_id: item.kinopoiskId || item.filmId };  
+        var primary = item.nameRu || item.nameOriginal || item.nameEn || '';  
+        var alt = item.nameOriginal || item.nameEn || '';  
+        return { title: primary, altTitle: alt, year: item.year, isSeries: isSeries, kp_id: item.kinopoiskId || item.filmId };  
+    }  
+    function kpSearchTmdb(raw, cb) {  
+        var path = raw.isSeries ? 'search/tv' : 'search/movie';  
+        var query = 'https://api.themoviedb.org/3/' + path + '?api_key=' + Lampa.TMDB.key() + '&language=' + Lampa.Storage.field('language') + '&query=' + encodeURIComponent(raw.title) + (raw.year ? '&year=' + raw.year : '');  
+        kpNetwork.silent(query, function (json) {  
+            var found = json && json.results && json.results[0] ? json.results[0] : null;  
+            cb(found);  
+        }, function () { cb(null); }, false, { timeout: 6000, cache: { life: 1440 } });  
     }  
     function kpResolveOne(raw, cb) {  
         if (!raw.title || !raw.kp_id) { cb(null); return; }  
         var cached = kpTmdbCache[raw.kp_id];  
         if (cached !== undefined) { cb(cached || null); return; }  
-        var path = raw.isSeries ? 'search/tv' : 'search/movie';  
-        var query = 'https://api.themoviedb.org/3/' + path + '?api_key=' + Lampa.TMDB.key() + '&language=' + Lampa.Storage.field('language') + '&query=' + encodeURIComponent(raw.title) + (raw.year ? '&year=' + raw.year : '');  
-        kpNetwork.silent(query, function (json) {  
-            var found = json && json.results && json.results[0] ? json.results[0] : null;  
+        kpSearchTmdb(raw, function (found) {  
             if (found) {  
                 found.source = 'tmdb';  
                 if (raw.isSeries && !found.original_name) found.original_name = found.name;  
+                kpTmdbCache[raw.kp_id] = found;  
+                cb(found);  
+                return;  
             }  
-            kpTmdbCache[raw.kp_id] = found;  
-            cb(found);  
-        }, function () {  
+            if (raw.altTitle && raw.altTitle !== raw.title) {  
+                var altRaw = { title: raw.altTitle, altTitle: null, year: raw.year, isSeries: raw.isSeries, kp_id: raw.kp_id };  
+                kpSearchTmdb(altRaw, function (found2) {  
+                    if (found2) {  
+                        found2.source = 'tmdb';  
+                        if (raw.isSeries && !found2.original_name) found2.original_name = found2.name;  
+                    }  
+                    kpTmdbCache[raw.kp_id] = found2;  
+                    cb(found2);  
+                });  
+                return;  
+            }  
             kpTmdbCache[raw.kp_id] = null;  
             cb(null);  
-        }, false, { timeout: 6000, cache: { life: 1440 } });  
+        });  
     }  
     function kpResolveList(items, done) {  
         var results = [];  
