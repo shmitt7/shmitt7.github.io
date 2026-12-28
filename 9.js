@@ -50,6 +50,7 @@
     var LANGS = ['en', 'ru'];  
     var KP_API_KEY = '14342b35-714b-449d-bf10-30d0d9ac22e6';  
     var KP_BASE = 'https://kinopoiskapiunofficial.tech/api/v2.2/films';  
+    var kpTmdbCache = Lampa.Storage.cache('kp_tmdb_map', 500, {});  
     function pluginKey(plugin) {  
         return keyPrefix + encodeURIComponent(plugin.url).slice(0, 60);  
     }  
@@ -134,68 +135,71 @@
         });  
     }  
     function kpGet(path, cb, fail) {  
-        kpNetwork.silent(KP_BASE + path, function (json) { cb(json); }, function () { if (fail) fail(); }, false, { headers: { 'X-API-KEY': KP_API_KEY }, cache: { life: 180 }, timeout: 8000 });  
+        kpNetwork.silent(KP_BASE + path, function (json) { cb(json); }, function () { if (fail) fail(); }, false, { headers: { 'X-API-KEY': KP_API_KEY }, cache: { life: 1440 }, timeout: 8000 });  
     }  
-    function kpToCard(item) {  
+    function kpRawItem(item) {  
         var isSeries = item.type === 'TV_SERIES' || item.type === 'MINI_SERIES';  
-        return {  
-            title: item.nameRu || item.nameOriginal || item.nameEn || '',  
-            original_name: isSeries ? (item.nameOriginal || item.nameEn || '') : undefined,  
-            poster: item.posterUrl || item.posterUrlPreview || '',  
-            img: item.posterUrl || item.posterUrlPreview || '',  
-            background_image: item.coverUrl || item.posterUrl || '',  
-            release_year: item.year ? item.year.toString() : '',  
-            vote_average: item.rating ? parseFloat(item.rating) : (item.ratingKinopoisk || 0),  
-            kp_id: item.kinopoiskId || item.filmId,  
-            kp_card: true  
-        };  
+        return { title: item.nameRu || item.nameOriginal || item.nameEn || '', year: item.year, isSeries: isSeries, kp_id: item.kinopoiskId || item.filmId };  
     }  
-    function kpOpenFull(card) {  
-        if (!card.kp_id) return;  
-        var active = Lampa.Activity.active();  
-        if (!active) return;  
-        var token = active.activity;  
-        kpNetwork.silent('https://api.themoviedb.org/3/find/' + card.kp_id + '?external_source=kinopoisk_id&api_key=' + Lampa.TMDB.key() + '&language=' + Lampa.Storage.field('language'), function (json) {  
-            if (Lampa.Activity.active() && Lampa.Activity.active().activity !== token) return;  
-            var found = (json.movie_results && json.movie_results[0]) || (json.tv_results && json.tv_results[0]);  
+    function kpResolveOne(raw, cb) {  
+        if (!raw.title || !raw.kp_id) { cb(null); return; }  
+        var cached = kpTmdbCache[raw.kp_id];  
+        if (cached !== undefined) { cb(cached || null); return; }  
+        var path = raw.isSeries ? 'search/tv' : 'search/movie';  
+        var query = 'https://api.themoviedb.org/3/' + path + '?api_key=' + Lampa.TMDB.key() + '&language=' + Lampa.Storage.field('language') + '&query=' + encodeURIComponent(raw.title) + (raw.year ? '&year=' + raw.year : '');  
+        kpNetwork.silent(query, function (json) {  
+            var found = json && json.results && json.results[0] ? json.results[0] : null;  
             if (found) {  
                 found.source = 'tmdb';  
-                Lampa.Router.call('full', found);  
-            } else {  
-                Lampa.Noty.show('Не удалось найти карточку на TMDB');  
+                if (raw.isSeries && !found.original_name) found.original_name = found.name;  
             }  
+            kpTmdbCache[raw.kp_id] = found;  
+            cb(found);  
         }, function () {  
-            Lampa.Noty.show('Ошибка запроса к TMDB');  
-        }, false, { timeout: 8000 });  
+            kpTmdbCache[raw.kp_id] = null;  
+            cb(null);  
+        }, false, { timeout: 6000, cache: { life: 1440 } });  
     }  
-    function kpCategoryComponent(loader) {  
-        return function (object) {  
-            var comp = Lampa.Maker.make('Category', object);  
-            comp.use({  
-                onCreate: function () { loader(object.url, object.page || 1, this.build.bind(this), this.empty.bind(this)); },  
-                onNext: function (resolve, reject) { loader(object.url, object.page || 1, resolve, reject); },  
-                onInstance: function (card, data) {  
-                    card.use({  
-                        onEnter: function () { kpOpenFull(data); },  
-                        onFocus: function () { Lampa.Background.change(Lampa.Utils.cardImgBackground(data)); }  
-                    });  
-                }  
-            });  
-            return comp;  
-        };  
+    function kpResolveList(items, done) {  
+        var results = [];  
+        var index = 0;  
+        var active = 0;  
+        var limit = 4;  
+        var finished = false;  
+        function next() {  
+            if (finished) return;  
+            if (index >= items.length && active === 0) { finished = true; done(results); return; }  
+            while (active < limit && index < items.length) {  
+                var raw = kpRawItem(items[index]);  
+                index++;  
+                active++;  
+                kpResolveOne(raw, function (found) {  
+                    active--;  
+                    if (found) results.push(found);  
+                    next();  
+                });  
+            }  
+        }  
+        next();  
     }  
     function kpLoaderFor(kpType) {  
         return function (url, page, ok, fail) {  
             kpGet('/top?type=' + kpType + '&page=' + page, function (json) {  
                 if (!json || !json.films || !json.films.length) { fail(); return; }  
-                ok({ results: json.films.map(kpToCard), page: page, total_pages: json.pagesCount || page });  
+                kpResolveList(json.films, function (results) {  
+                    if (!results.length) { fail(); return; }  
+                    ok({ results: results, page: page, total_pages: json.pagesCount || page });  
+                });  
             }, fail);  
         };  
     }  
     function kpPopularLoader(url, page, ok, fail) {  
         kpGet('/collections?type=TOP_POPULAR_ALL&page=' + page, function (json) {  
             if (!json || !json.items || !json.items.length) { fail(); return; }  
-            ok({ results: json.items.map(kpToCard), page: page, total_pages: json.totalPages || page });  
+            kpResolveList(json.items, function (results) {  
+                if (!results.length) { fail(); return; }  
+                ok({ results: results, page: page, total_pages: json.totalPages || page });  
+            });  
         }, fail);  
     }  
     function kpLine(kind, title, loader, done) {  
@@ -217,9 +221,9 @@
         }, function () { done(); });  
     }  
     function registerKpComponents() {  
-        Lampa.Component.add('kp_now_watching_category', kpCategoryComponent(kpPopularLoader));  
-        Lampa.Component.add('kp_top250_movie_category', kpCategoryComponent(kpLoaderFor('TOP_250_BEST_FILMS')));  
-        Lampa.Component.add('kp_top250_tv_category', kpCategoryComponent(kpLoaderFor('TOP_250_TV_SHOWS')));  
+        Lampa.Component.add('kp_now_watching_category', categoryComponent(kpPopularLoader));  
+        Lampa.Component.add('kp_top250_movie_category', categoryComponent(kpLoaderFor('TOP_250_BEST_FILMS')));  
+        Lampa.Component.add('kp_top250_tv_category', categoryComponent(kpLoaderFor('TOP_250_TV_SHOWS')));  
     }  
     function patchMain() {  
         var original_main = Lampa.Api.main;  
