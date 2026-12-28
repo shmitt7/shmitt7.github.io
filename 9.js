@@ -44,28 +44,36 @@
     var network = new Lampa.Reguest();  
     var KP_API_URL = 'https://kinopoiskapiunofficial.tech';  
     var KP_API_KEY = '14342b35-714b-449d-bf10-30d0d9ac22e6';  
-    var KP_HEADER = {headers: {'X-API-KEY': KP_API_KEY}, cache: {life: 180}, timeout: 15000};  
+    var KP_HEADER = { headers: { 'X-API-KEY': KP_API_KEY }, cache: { life: 180 }, timeout: 15000 };  
+    var CARDS_PER_LINE = 10;  
+    var RESOLVE_BATCH = 4;  
+    var ROW_START_DELAY = 2000;  
     var CYRILLIC = /[\u0400-\u04FF]/;  
     var LATIN = /[A-Za-z\u00C0-\u024F]/;  
     var DIGIT = /[0-9]/;  
     var SKIP_URL = /search\/|person\/|collection\/|\/credits/;  
     var LANGS = ['en', 'ru'];  
-    var kpTmdbCache = Lampa.Storage.cache('kp_tmdb_map', 500, {});  
+    var kpTmdbCache = Lampa.Storage.cache('shmitt7_kp_tmdb_map', 500, {});  
+  
     function pluginKey(plugin) {  
         return keyPrefix + encodeURIComponent(plugin.url).slice(0, 60);  
     }  
+  
     function isEnabled(key) {  
         var value = Lampa.Storage.get(key, 'true');  
         return value === true || value === 'true';  
     }  
+  
     function loadPlugin(plugin) {  
         Lampa.Utils.putScriptAsync([plugin.url], false, function () {}, function () {}, false);  
     }  
+  
     function loadEnabled() {  
         plugins.forEach(function (plugin) {  
             if (isEnabled(pluginKey(plugin))) loadPlugin(plugin);  
         });  
     }  
+  
     function keepItem(item) {  
         if (item.media_type && item.media_type !== 'movie' && item.media_type !== 'tv') return true;  
         if (item.gender !== undefined) return true;  
@@ -76,6 +84,7 @@
         if (DIGIT.test(title)) return true;  
         return false;  
     }  
+  
     function hideItems() {  
         $('.menu .menu__item[data-action="catalog"],.menu .menu__item[data-action="relise"],.menu .menu__item[data-action="timetable"],.menu .menu__item[data-action="about"],.menu .menu__item[data-action="mytorrents"]').remove();  
         var menu = $('.menu');  
@@ -85,17 +94,22 @@
         lastNosort.prev('.menu__split').remove();  
         lastNosort.remove();  
     }  
+  
     function loadKpCollection(type, page, oncomplite, onerror) {  
         network.silent(KP_API_URL + '/api/v2.2/films/collections?type=' + type + '&page=' + (page || 1), function (json) {  
             var items = json && json.items ? json.items : [];  
-            oncomplite({items: items, page: page || 1, total_pages: json && json.totalPages ? json.totalPages : 1});  
+            oncomplite({ items: items, page: page || 1, total_pages: json && json.totalPages ? json.totalPages : 1 });  
         }, onerror, false, KP_HEADER);  
     }  
+  
     function mapKpCard(item) {  
         var method = (!item.type || item.type === 'FILM') ? 'movie' : 'tv';  
         var kpId = item.kinopoiskId || item.filmId;  
         var card = {  
-            source: 'kp', id: 'kp_' + kpId, kinopoisk_id: kpId, method: method,  
+            source: 'kp',  
+            id: 'kp_' + kpId,  
+            kinopoisk_id: kpId,  
+            method: method,  
             title: item.nameRu || item.nameOriginal || item.nameEn || '',  
             original_title: item.nameOriginal || item.nameEn || '',  
             overview: item.description || '',  
@@ -110,10 +124,12 @@
             card.name = card.title;  
             card.original_name = card.original_title;  
             card.first_air_date = item.year ? item.year + '-01-01' : '';  
+        } else {  
+            card.release_date = item.year ? item.year + '-01-01' : '';  
         }  
-        else card.release_date = item.year ? item.year + '-01-01' : '';  
         return card;  
     }  
+  
     function pickBest(results, year) {  
         if (!results || !results.length) return null;  
         if (year) {  
@@ -124,48 +140,67 @@
         }  
         return results[0];  
     }  
+  
     function tmdbSearch(method, query, cb) {  
         if (!query) { cb([]); return; }  
         var url = Lampa.TMDB.api('search/' + method + '?query=' + encodeURIComponent(query) + '&api_key=' + Lampa.TMDB.key() + '&language=' + Lampa.Storage.field('tmdb_lang'));  
-        network.silent(url, function (json) { cb(json && json.results ? json.results : []); }, function () { cb([]); }, false, {cache: {life: 1440}, timeout: 8000});  
+        network.silent(url, function (json) { cb(json && json.results ? json.results : []); }, function () { cb([]); }, false, { cache: { life: 1440 }, timeout: 8000 });  
     }  
+  
     function saveResolved(card, tmdbCard) {  
         tmdbCard.method = card.method;  
         Lampa.Utils.addSource(tmdbCard, 'tmdb');  
+        if (Object.keys(kpTmdbCache).length > 500) kpTmdbCache = {};  
         kpTmdbCache[card.kinopoisk_id] = tmdbCard;  
-        Lampa.Storage.set('kp_tmdb_map', kpTmdbCache);  
+        Lampa.Storage.set('shmitt7_kp_tmdb_map', kpTmdbCache);  
         return tmdbCard;  
     }  
+  
     function resolveCard(card, cb) {  
         var cached = kpTmdbCache[card.kinopoisk_id];  
         if (cached) { cb(cached); return; }  
         tmdbSearch(card.method, card.kp_query_original, function (results) {  
             var best = pickBest(results, card.kp_year);  
             if (best) { cb(saveResolved(card, best)); return; }  
+            if (card.kp_query_fallback === card.kp_query_original) { cb(null); return; }  
             tmdbSearch(card.method, card.kp_query_fallback, function (results2) {  
                 var best2 = pickBest(results2, card.kp_year);  
-                if (best2) { cb(saveResolved(card, best2)); return; }  
-                cb(null);  
+                cb(best2 ? saveResolved(card, best2) : null);  
             });  
         });  
     }  
+  
+    function resolveCardsBatched(cards, batchSize, cb) {  
+        var resolved = [];  
+        var index = 0;  
+        function nextBatch() {  
+            if (index >= cards.length) { cb(resolved); return; }  
+            var batch = cards.slice(index, index + batchSize);  
+            index += batch.length;  
+            var status = new Lampa.Status(batch.length);  
+            status.onComplite = function () {  
+                nextBatch();  
+            };  
+            batch.forEach(function (card) {  
+                resolveCard(card, function (tmdbCard) {  
+                    if (tmdbCard) resolved.push(tmdbCard);  
+                    status.append(card.id, true);  
+                });  
+            });  
+        }  
+        nextBatch();  
+    }  
+  
     function loadKpLine(type, page, cb) {  
         loadKpCollection(type, page, function (data) {  
-            var cards = data.items.map(mapKpCard);  
-            if (!cards.length) { cb({results: [], page: data.page, total_pages: data.total_pages}); return; }  
-            var status = new Lampa.Status(cards.length);  
-            var resolved = new Array(cards.length);  
-            status.onComplite = function () {  
-                cb({results: resolved.filter(Boolean), page: data.page, total_pages: data.total_pages});  
-            };  
-            cards.forEach(function (card, idx) {  
-                resolveCard(card, function (tmdbCard) {  
-                    resolved[idx] = tmdbCard;  
-                    status.append('i' + idx, true);  
-                });  
+            var cards = data.items.slice(0, CARDS_PER_LINE).map(mapKpCard);  
+            if (!cards.length) { cb({ results: [], page: data.page, total_pages: data.total_pages }); return; }  
+            resolveCardsBatched(cards, RESOLVE_BATCH, function (resolved) {  
+                cb({ results: resolved, page: data.page, total_pages: data.total_pages });  
             });  
         }, function () { cb(null); });  
     }  
+  
     function loadCubLine(page, cb) {  
         var email = Lampa.Storage.get('account', '{}').email || '';  
         var url = Lampa.Utils.protocol() + 'tmdb.' + Lampa.Manifest.cub_domain + '/?sort=now_playing';  
@@ -173,9 +208,10 @@
         url = Lampa.Utils.addUrlComponent(url, 'email=' + encodeURIComponent(email));  
         network.silent(url, function (json) {  
             var data = Lampa.Utils.addSource(json || {}, 'cub');  
-            cb({results: data.results || [], page: page || 1, total_pages: json && json.total_pages ? json.total_pages : page || 1});  
-        }, function () { cb(null); }, false, {cache: {life: 180}});  
+            cb({ results: data.results || [], page: page || 1, total_pages: json && json.total_pages ? json.total_pages : page || 1 });  
+        }, function () { cb(null); }, false, { cache: { life: 180 } });  
     }  
+  
     function categoryComponent(loader) {  
         return function (object) {  
             var comp = Lampa.Maker.make('Category', object);  
@@ -192,40 +228,45 @@
             return comp;  
         };  
     }  
+  
     function kpLoader(url, page, ok, fail) {  
         loadKpLine(url, page, function (data) { data ? ok(data) : fail(); });  
     }  
+  
     function cubLoader(url, page, ok, fail) {  
         loadCubLine(page, function (data) { data ? ok(data) : fail(); });  
     }  
-    // --- ContentRows: каждая строка регистрируется отдельно, без патча Lampa.Api.main ---  
+  
     function registerKpRow(name, type, title, index) {  
         Lampa.ContentRows.add({  
             name: name,  
             title: title,  
             index: index,  
             screen: ['main'],  
-            call: function (params, screen) {  
+            call: function () {  
                 return function (done) {  
-                    loadKpLine(type, 1, function (data) {  
-                        if (!data || !data.results.length) { done(); return; }  
-                        done({  
-                            title: title,  
-                            results: data.results,  
-                            total_pages: 2,  
-                            params: {  
-                                emit: {  
-                                    onlyMore: function () {  
-                                        Lampa.Activity.push({url: type, title: title, component: 'kinopoisk_category', page: 1});  
+                    setTimeout(function () {  
+                        loadKpLine(type, 1, function (data) {  
+                            if (!data || !data.results.length) { done(); return; }  
+                            done({  
+                                title: title,  
+                                results: data.results,  
+                                total_pages: 2,  
+                                params: {  
+                                    emit: {  
+                                        onlyMore: function () {  
+                                            Lampa.Activity.push({ url: type, title: title, component: 'kinopoisk_category', page: 1 });  
+                                        }  
                                     }  
                                 }  
-                            }  
+                            });  
                         });  
-                    });  
+                    }, ROW_START_DELAY);  
                 };  
             }  
         });  
     }  
+  
     function registerCubRow(index) {  
         var name = 'cub_now_watching';  
         var title = 'Сейчас смотрят CUB';  
@@ -234,7 +275,7 @@
             title: title,  
             index: index,  
             screen: ['main'],  
-            call: function (params, screen) {  
+            call: function () {  
                 if (Lampa.Storage.field('source') === 'cub') return;  
                 return function (done) {  
                     loadCubLine(1, function (data) {  
@@ -246,7 +287,7 @@
                             params: {  
                                 emit: {  
                                     onlyMore: function () {  
-                                        Lampa.Activity.push({url: name, title: title, component: 'cub_now_watching_category', page: 1});  
+                                        Lampa.Activity.push({ url: name, title: title, component: 'cub_now_watching_category', page: 1 });  
                                     }  
                                 }  
                             }  
@@ -256,6 +297,7 @@
             }  
         });  
     }  
+  
     function runTweaks() {  
         document.head.insertAdjacentHTML('beforeend', '<style>.head .open--broadcast,.head .open--profile,.head .notice--icon{display:none!important}.button--options{display:none!important}</style>');  
         hideItems();  
@@ -270,12 +312,12 @@
         });  
         Lampa.Component.add('kinopoisk_category', categoryComponent(kpLoader));  
         Lampa.Component.add('cub_now_watching_category', categoryComponent(cubLoader));  
-  
         registerCubRow(1);  
         registerKpRow('kp_top_popular', 'TOP_POPULAR_ALL', 'Сейчас смотрят Кинопоиск', 2);  
         registerKpRow('kp_top_250_movies', 'TOP_250_MOVIES', 'Топ 250 фильмов Кинопоиск', 3);  
         registerKpRow('kp_top_250_tv', 'TOP_250_TV_SHOWS', 'Топ 250 сериалов Кинопоиск', 4);  
     }  
+  
     function start() {  
         Lampa.SettingsApi.addComponent({  
             component: componentName,  
@@ -306,6 +348,7 @@
             });  
         });  
     }  
+  
     loadEnabled();  
     if (window.appready) {  
         runTweaks();  
