@@ -268,7 +268,7 @@
                 '.fcu-tagline{margin-bottom:0.3em!important;}' +
                 '.fcu-center-row{display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:center!important;margin-bottom:0.2em!important;}' +
                 '.fcu-companies-row{margin-bottom:0.15em!important;}' +
-                '.fcu-company-logo{max-height:2.2em;max-width:8em;object-fit:contain;margin:0 .35em;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.9));opacity:0.95;}' +
+                .fcu-company-logo{max-height:2.4em;max-width:8em;object-fit:contain;margin:0 .4em;filter:drop-shadow(0 0 1px rgba(255,255,255,1)) drop-shadow(0 0 2px rgba(255,255,255,.85)) drop-shadow(0 0 6px rgba(255,255,255,.5)) drop-shadow(0 2px 6px rgba(0,0,0,.85));opacity:1;}' +
                 '.fcu-badge{height:1.5em!important;padding:0 0.5em!important;background:rgba(0,0,0,0.65)!important;font-size:1.25em!important;margin:0.05em!important;text-shadow:none!important;}' +
                 '.fcu-poster-fallback{flex:1 1 0!important;min-height:0!important;max-width:60%!important;object-fit:cover!important;object-position:center top!important;margin-bottom:0.5em!important;border-radius:1em!important;}' +
                 '.fcu-reactions-badge{position:absolute!important;bottom:1em!important;right:0!important;z-index:10!important;}' +
