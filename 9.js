@@ -1,6 +1,6 @@
 (function(){  
 function startPlugin(){  
-    var manifest = { type: 'video', version: '3.1.0', name: 'Трейлеры RU', description: 'Трейлеры Lampa + поиск на внешнем сервере' };  
+    var manifest = { type: 'video', version: '3.2.0', name: 'Трейлеры RU', description: 'Трейлеры Lampa + поиск на внешнем сервере' };  
     Lampa.Manifest.plugins = manifest;  
     var PIPED_URL = 'https://api.piped.private.coffee';  
     function parsePiped(json){  
@@ -84,41 +84,45 @@ function startPlugin(){
             onBack: function(){ Lampa.Controller.toggle('content'); }  
         });  
     }  
+    function onButtonEnter(query, nativeItems){  
+        Lampa.Noty.show('Поиск трейлеров: ' + query);  
+        searchYouTube(query, function(videos){  
+            var serverItems = serverItemsToSelect(videos);  
+            var combined = nativeItems.slice();  
+            if (combined.length && serverItems.length) combined.push({ title: 'С сервера', separator: true });  
+            combined = combined.concat(serverItems);  
+            if (combined.length) openSelect(combined);  
+            else Lampa.Noty.show('Трейлеры не найдены');  
+        }, function(){  
+            if (nativeItems.length) openSelect(nativeItems);  
+            else Lampa.Noty.show('Трейлеры не найдены');  
+        });  
+    }  
     Lampa.Listener.follow('full', function(e){  
         if (e.type !== 'complite') return;  
         var movie = e.data.movie;  
         if (!movie || movie.adult) return;  
         var render = e.link.activity.render();  
         var query = buildQuery(movie);  
-        var nativeBtn = render.find('.view--trailer');  
-        if (nativeBtn.length){  
+        var hasNative = !!(e.data.videos && e.data.videos.results && e.data.videos.results.length) && !window.lampa_settings.disable_features.trailers;  
+        var nativeItems = hasNative ? buildNativeItems(e.data.videos) : [];  
+        var topRow = render.find('.full-start-new__buttons');  
+        if (hasNative){  
+            var nativeBtn = render.find('.view--trailer');  
             nativeBtn.off('hover:enter');  
-            var nativeItems = buildNativeItems(e.data.videos);  
-            nativeBtn.on('hover:enter', function(){  
-                Lampa.Noty.show('Поиск трейлеров: ' + query);  
-                searchYouTube(query, function(videos){  
-                    var serverItems = serverItemsToSelect(videos);  
-                    var combined = nativeItems.slice();  
-                    if (combined.length && serverItems.length) combined.push({ title: 'С сервера', separator: true });  
-                    combined = combined.concat(serverItems);  
-                    openSelect(combined);  
-                }, function(){  
-                    if (nativeItems.length) openSelect(nativeItems);  
-                    else Lampa.Noty.show('Трейлеры не найдены');  
-                });  
-            });  
+            nativeBtn.on('hover:enter', function(){ onButtonEnter(query, nativeItems); });  
         }  
         else{  
             var btn = $('<div class="full-start__button selector view--trailer"><svg><use xlink:href="#sprite-trailer"></use></svg><span>' + Lampa.Lang.translate('full_trailers') + '</span></div>');  
-            btn.on('hover:enter', function(){  
-                Lampa.Noty.show('Поиск трейлеров: ' + query);  
-                searchYouTube(query, function(videos){  
-                    openSelect(serverItemsToSelect(videos));  
-                }, function(){  
-                    Lampa.Noty.show('Трейлеры не найдены');  
-                });  
-            });  
-            render.find('.full-start-new__buttons, .full-start__buttons').first().append(btn);  
+            btn.on('hover:enter', function(){ onButtonEnter(query, []); });  
+            if (topRow.length){  
+                var anchor = topRow.find('.button--options');  
+                if (anchor.length) anchor.before(btn);  
+                else topRow.append(btn);  
+            }  
+            else{  
+                render.find('.full-start__buttons').first().append(btn);  
+            }  
         }  
     });  
 }  
