@@ -5,27 +5,8 @@
     window.plugin_client_dnla = true;  
     window.plugin_snow_ready = true;  
     window.plugin_halloween_ready = true;  
-    Object.assign(window.lampa_settings || (window.lampa_settings = {}), {  
-        torrents_use: true,  
-        feed: false,  
-        services: false,  
-        lang_use: false,  
-        white_use: false,  
-        read_only: false,  
-        demo: false  
-    });  
-    Object.assign(window.lampa_settings.disable_features || (window.lampa_settings.disable_features = {}), {  
-        dmca: true,  
-        lgbt: true,  
-        ai: true,  
-        subscribe: true,  
-        blacklist: true,  
-        persons: true,  
-        ads: true,  
-        remote_configuration: true,  
-        friends: true,  
-        kinopoisk: true  
-    });  
+    Object.assign(window.lampa_settings || (window.lampa_settings = {}), { torrents_use: true, feed: false, services: false, lang_use: false, white_use: false, read_only: false, demo: false });  
+    Object.assign(window.lampa_settings.disable_features || (window.lampa_settings.disable_features = {}), { dmca: true, lgbt: true, ai: true, subscribe: true, blacklist: true, persons: true, ads: true, remote_configuration: true, friends: true, kinopoisk: true });  
     Lampa.Utils.putScript(['https://cub.red/plugin/sport'], function () {}, function () {}, function () {}, false);  
     var plugins = [  
         { url: 'https://nb557.github.io/plugins/online_mod.js', name: 'Online Mod', descr: 'Плагин для онлайн-просмотра фильмов и сериалов | github/nb557' },  
@@ -88,8 +69,8 @@
         url = Lampa.Utils.addUrlComponent(url, 'email=' + encodeURIComponent(email));  
         network.silent(url, function (json) {  
             var data = Lampa.Utils.addSource(json || {}, 'cub');  
-            cb({results: data.results || [], page: page || 1, total_pages: json && json.total_pages ? json.total_pages : page || 1});  
-        }, function () { cb(null); }, false, {cache: {life: 180}});  
+            cb({ results: data.results || [], page: page || 1, total_pages: json && json.total_pages ? json.total_pages : page || 1 });  
+        }, function () { cb(null); }, false, { cache: { life: 180 } });  
     }  
     function categoryComponent(loader) {  
         return function (object) {  
@@ -110,32 +91,24 @@
     function cubLoader(url, page, ok, fail) {  
         loadCubLine(page, function (data) { data ? ok(data) : fail(); });  
     }  
-    function cubLine(done) {  
-        if (Lampa.Storage.field('source') === 'cub') { done(); return; }  
-        loadCubLine(1, function (data) {  
-            if (!data || !data.results.length) { done(); return; }  
-            done({title: 'Сейчас смотрят CUB', url: 'cub_now_watching', results: data.results, total_pages: 2, params: {emit: {onlyMore: function () {  
-                Lampa.Activity.push({url: 'cub_now_watching', title: 'Сейчас смотрят CUB', component: 'cub_now_watching_category', page: 1});  
-            }}}});  
+    function registerCubRow(index) {  
+        var name = 'cub_now_watching';  
+        var title = 'Сейчас смотрят CUB';  
+        Lampa.ContentRows.add({  
+            name: name,  
+            title: title,  
+            index: index,  
+            screen: ['main'],  
+            call: function () {  
+                if (Lampa.Storage.field('source') === 'cub') return;  
+                return function (done) {  
+                    loadCubLine(1, function (data) {  
+                        if (!data || !data.results.length) { done(); return; }  
+                        done({ title: title, results: data.results, total_pages: 2, params: { emit: { onlyMore: function () { Lampa.Activity.push({ url: name, title: title, component: 'cub_now_watching_category', page: 1 }); } } } });  
+                    });  
+                };  
+            }  
         });  
-    }  
-    function patchMain() {  
-        var original_main = Lampa.Api.main;  
-        Lampa.Api.main = function (params, oncomplite, onerror) {  
-            return original_main(params, function (results) {  
-                results = results || [];  
-                cubLine(function (line) {  
-                    if (line) {  
-                        var insertAt = results.length;  
-                        for (var i = 0; i < results.length; i++) {  
-                            if (results[i] && results[i].title === Lampa.Lang.translate('title_popular_movie')) { insertAt = i; break; }  
-                        }  
-                        results.splice(insertAt, 0, line);  
-                    }  
-                    oncomplite(results);  
-                });  
-            }, onerror);  
-        };  
     }  
     function runTweaks() {  
         document.head.insertAdjacentHTML('beforeend', '<style>.head .open--broadcast,.head .open--profile,.head .notice--icon{display:none!important}.button--options{display:none!important}</style>');  
@@ -150,22 +123,11 @@
             request.data.results = request.data.results.filter(keepItem);  
         });  
         Lampa.Component.add('cub_now_watching_category', categoryComponent(cubLoader));  
-        patchMain();  
+        registerCubRow(1);  
     }  
     function start() {  
-        Lampa.SettingsApi.addComponent({  
-            component: componentName,  
-            name: 'Плагины',  
-            icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 17L12 22L22 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 12L12 17L22 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'  
-        });  
-        Lampa.SettingsApi.addParam({  
-            component: componentName,  
-            param: { name: 'shmitt7_reload', type: 'button' },  
-            field: { name: 'Перезагрузить приложение', description: 'Перезагрузить приложение для применения изменений в плагинах' },  
-            onChange: function () {  
-                window.location.reload();  
-            }  
-        });  
+        Lampa.SettingsApi.addComponent({ component: componentName, name: 'Плагины', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 17L12 22L22 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 12L12 17L22 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' });  
+        Lampa.SettingsApi.addParam({ component: componentName, param: { name: 'shmitt7_reload', type: 'button' }, field: { name: 'Перезагрузить приложение', description: 'Перезагрузить приложение для применения изменений в плагинах' }, onChange: function () { window.location.reload(); } });  
         plugins.forEach(function (plugin) {  
             var key = pluginKey(plugin);  
             Lampa.SettingsApi.addParam({  
@@ -173,11 +135,8 @@
                 param: { name: key, type: 'trigger', default: true },  
                 field: { name: plugin.name, description: plugin.descr },  
                 onChange: function () {  
-                    if (isEnabled(key)) {  
-                        loadPlugin(plugin);  
-                    } else {  
-                        Lampa.Noty.show('Изменения применятся после перезагрузки');  
-                    }  
+                    if (isEnabled(key)) { loadPlugin(plugin); }  
+                    else { Lampa.Noty.show('Изменения применятся после перезагрузки'); }  
                 }  
             });  
         });  
@@ -188,10 +147,7 @@
         start();  
     } else {  
         Lampa.Listener.follow('app', function (event) {  
-            if (event.type === 'ready') {  
-                runTweaks();  
-                start();  
-            }  
+            if (event.type === 'ready') { runTweaks(); start(); }  
         });  
     }  
 })();
