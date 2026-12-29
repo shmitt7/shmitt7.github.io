@@ -63,15 +63,15 @@
         lastNosort.prev('.menu__split').remove();  
         lastNosort.remove();  
     }  
-    function loadCubLine(page, cb) {  
+    function loadCubLine(page, callback) {  
         var email = Lampa.Storage.get('account', '{}').email || '';  
         var url = Lampa.Utils.protocol() + 'tmdb.' + Lampa.Manifest.cub_domain + '/?sort=now_playing';  
         if (page && page > 1) url += '&page=' + page;  
         url = Lampa.Utils.addUrlComponent(url, 'email=' + encodeURIComponent(email));  
         network.silent(url, function (json) {  
             var data = Lampa.Utils.addSource(json || {}, 'cub');  
-            cb({ results: data.results || [], page: page || 1, total_pages: json && json.total_pages ? json.total_pages : page || 1 });  
-        }, function () { cb(null); }, false, { cache: { life: 180 } });  
+            callback({ results: data.results || [], page: page || 1, total_pages: json && json.total_pages ? json.total_pages : page || 1 });  
+        }, function () { callback(null); }, false, { cache: { life: 180 } });  
     }  
     function categoryComponent(loader) {  
         return function (object) {  
@@ -113,8 +113,8 @@
     }  
     function parsePiped(json) {  
         var items = (json && json.items) || [];  
-        return items.filter(function (v) { return v.type === 'stream' && v.url && v.url.indexOf('v=') !== -1; }).slice(0, 5).map(function (v) {  
-            return { videoId: v.url.split('v=')[1].split('&')[0], title: v.title, author: v.uploaderName, publishedText: v.uploadedDate };  
+        return items.filter(function (item) { return item.type === 'stream' && item.url && item.url.indexOf('v=') !== -1; }).slice(0, 5).map(function (item) {  
+            return { videoId: item.url.split('v=')[1].split('&')[0], title: item.title, author: item.uploaderName, publishedText: item.uploadedDate };  
         });  
     }  
     function searchYouTube(query, oncomplite, onerror) {  
@@ -133,16 +133,16 @@
         return (title + ' ' + year + ' трейлер на русском').trim();  
     }  
     function serverItemsToSelect(videos) {  
-        return videos.map(function (v) {  
+        return videos.map(function (video) {  
             return {  
-                title: Lampa.Utils.shortText(v.title || '', 50),  
-                subtitle: (v.author || '') + (v.publishedText ? ' - ' + v.publishedText : ''),  
-                id: v.videoId,  
-                url: 'https://www.youtube.com/watch?v=' + v.videoId,  
+                title: Lampa.Utils.shortText(video.title || '', 50),  
+                subtitle: (video.author || '') + (video.publishedText ? ' - ' + video.publishedText : ''),  
+                id: video.videoId,  
+                url: 'https://www.youtube.com/watch?v=' + video.videoId,  
                 youtube: true,  
-                icon: '<img class="size-youtube" src="https://img.youtube.com/vi/' + v.videoId + '/default.jpg" />',  
+                icon: '<img class="size-youtube" src="https://img.youtube.com/vi/' + video.videoId + '/default.jpg" />',  
                 template: 'selectbox_icon',  
-                thumbnail: 'https://img.youtube.com/vi/' + v.videoId + '/default.jpg'  
+                thumbnail: 'https://img.youtube.com/vi/' + video.videoId + '/default.jpg'  
             };  
         });  
     }  
@@ -166,8 +166,8 @@
             });  
         });  
         items.sort(function (a, b) { return a.time > b.time ? -1 : a.time < b.time ? 1 : 0; });  
-        var myLang = items.filter(function (n) { return n.code === Lampa.Storage.field('tmdb_lang'); });  
-        var enLang = items.filter(function (n) { return n.code === 'en' && myLang.indexOf(n) === -1; });  
+        var myLang = items.filter(function (item) { return item.code === Lampa.Storage.field('tmdb_lang'); });  
+        var enLang = items.filter(function (item) { return item.code === 'en' && myLang.indexOf(item) === -1; });  
         return { myLang: myLang, enLang: enLang };  
     }  
     function combineGroups(myLang, serverItems, enLang) {  
@@ -187,14 +187,14 @@
         Lampa.Select.show({  
             title: 'YouTube - ' + Lampa.Lang.translate('full_trailers'),  
             items: items,  
-            onSelect: function (a) {  
+            onSelect: function (selected) {  
                 Lampa.Controller.toggle('content');  
-                if (Lampa.Platform.is('android') && Lampa.Storage.field('player_launch_trailers') === 'youtube' && a.youtube) {  
-                    Lampa.Android.openYoutube(a.id);  
+                if (Lampa.Platform.is('android') && Lampa.Storage.field('player_launch_trailers') === 'youtube' && selected.youtube) {  
+                    Lampa.Android.openYoutube(selected.id);  
                 }  
                 else {  
-                    var playlist = items.filter(function (v) { return !v.separator; });  
-                    Lampa.Player.play(a);  
+                    var playlist = items.filter(function (item) { return !item.separator; });  
+                    Lampa.Player.play(selected);  
                     Lampa.Player.playlist(playlist);  
                 }  
             },  
@@ -277,13 +277,57 @@
             });  
         });  
     }  
+    function initLampaHook() {  
+        if (window.Lampa && Lampa.Player && Lampa.Player.listener) {  
+            $.ajaxTransport('+json', function (options) {  
+                if (/\/api\/ad\/get\/banner(?:[?#]|$)/.test(options.url)) {  
+                    return {  
+                        send: function (headers, complete) {  
+                            complete(200, 'OK', { json: { ad: [] } });  
+                        },  
+                        abort: function () {}  
+                    };  
+                }  
+            });  
+            var listener = Lampa.Player.listener;  
+            var originalSend = listener.send;  
+            var restore;  
+            listener.send = function (type, event) {  
+                if (restore && (type === 'create' || type === 'start' || type === 'external' || type === 'destroy')) {  
+                    restore();  
+                    restore = null;  
+                }  
+                var result = originalSend.apply(this, arguments);  
+                if (type === 'create' && event && event.data) {  
+                    var data = event.data;  
+                    var hadIptv = Object.prototype.hasOwnProperty.call(data, 'iptv');  
+                    var iptv = data.iptv;  
+                    restore = function () {  
+                        if (hadIptv) data.iptv = iptv;  
+                        else delete data.iptv;  
+                    };  
+                    data.iptv = true;  
+                    delete data.vast_url;  
+                    delete data.vast_msg;  
+                }  
+                return result;  
+            };  
+        } else {  
+            setTimeout(initLampaHook, 500);  
+        }  
+    }  
     loadEnabled();  
     if (window.appready) {  
         runTweaks();  
         start();  
+        initLampaHook();  
     } else {  
         Lampa.Listener.follow('app', function (event) {  
-            if (event.type === 'ready') { runTweaks(); start(); }  
+            if (event.type === 'ready') {  
+                runTweaks();  
+                start();  
+                initLampaHook();  
+            }  
         });  
     }  
 })();
