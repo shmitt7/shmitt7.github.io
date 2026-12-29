@@ -1,9 +1,7 @@
 (function(){
 if(window.shmitt7Combined)return;
 window.shmitt7Combined=true;
-window.lampaPlugins=true;
-window.plugin_shots_ready=window.plugin_client_dnla=window.plugin_snow_ready=window.plugin_halloween_ready=true;
-window.fullCard=window.interfaceLampa=window.qualityPlugin=window.kpRating=window.russianContent=window.switchTorrServer=true;
+window.lampaPlugins=window.plugin_shots_ready=window.plugin_client_dnla=window.plugin_snow_ready=window.plugin_halloween_ready=true;
 var S=Lampa.Storage,NS=Lampa.Noty.show;
 Object.assign(window.lampa_settings||(window.lampa_settings={}),{torrents_use:true,feed:false,services:false,lang_use:false,white_use:false,read_only:false,demo:false});
 Object.assign(window.lampa_settings.disable_features||(window.lampa_settings.disable_features={}),{dmca:true,lgbt:true,ai:true,subscribe:true,blacklist:true,persons:true,ads:true,remote_configuration:true,friends:true,kinopoisk:true});
@@ -11,18 +9,78 @@ Lampa.Utils.putScript(['https://cub.red/plugin/sport'],$.noop,$.noop,$.noop,fals
 var PL=[
 {url:'https://nb557.github.io/plugins/online_mod.js',nm:'Online Mod',ds:'Онлайн-просмотр | github/nb557'},
 {url:'http://z01.online/online.js?v=2',nm:'Z01 Online',ds:'Онлайн-просмотр | t/lampabyskaz'},
-{url:'https://levende.github.io/lampa-plugins/anti-dmca.js',nm:'Разблокировка DMCA',ds:'Обход DMCA | github/levende'},
-{url:'https://shmitt7.github.io/card.js',nm:'Карточка фильма',ds:'Вид полной карточки',inl:'fc'},
-{url:'https://shmitt7.github.io/interface.js',nm:'Новый интерфейс',ds:'Вид карточек + плавающее меню',inl:'iface'},
-{url:'https://shmitt7.github.io/parser.js',nm:'Доп. кнопки Торрента',ds:'Управление парсерами'},
-{url:'https://shmitt7.github.io/quality.js',nm:'Отметка качества',ds:'Качество 4K/HD/TS',inl:'qual'},
-{url:'https://shmitt7.github.io/rating.js',nm:'Рейтинг КиноПоиск',ds:'КиноПоиск с логотипом',inl:'kpr'},
-{url:'https://shmitt7.github.io/russkoe.js',nm:'Русский контент',ds:'Категория Русское',inl:'rus'},
-{url:'https://shmitt7.github.io/torrserver.js',nm:'TorrServer Free',ds:'Торренты через публичные серверы',inl:'torr'}
+{url:'https://levende.github.io/lampa-plugins/anti-dmca.js',nm:'Разблокировка DMCA',ds:'Обход DMCA | github/levende'}
 ];
 function pk(p){return'shmitt7_'+encodeURIComponent(p.url).slice(0,60);}
 function en(k){var v=S.get(k,'true');return v===true||v==='true';}
 PL.forEach(function(p){if(!p.inl&&en(pk(p)))Lampa.Utils.putScriptAsync([p.url],false,$.noop,$.noop,false);});
+var HOOKS={cards:[],full:[],intersect:[]};
+var GIO=null;
+var ALLG={28:'Боевик',12:'Приключения',16:'Мультфильм',35:'Комедия',80:'Криминал',99:'Документальный',18:'Драма',10751:'Семейный',14:'Фэнтези',36:'История',27:'Ужасы',10402:'Музыка',9648:'Детектив',10749:'Мелодрама',878:'Фантастика',10770:'Телефильм',53:'Триллер',10752:'Военный',37:'Вестерн',10759:'Экшен и Приключения',10762:'Детский',10763:'Новости',10764:'Реалити-шоу',10765:'НФ и Фэнтези',10766:'Мыльная опера',10767:'Ток-шоу',10768:'Война и Политика'};
+function genreList(d,max,fb){
+if(!d)return[];
+if(d.profile_path!==undefined||d.known_for_department)return[];
+var isT=!!(d.name||d.original_name||d.first_air_date);
+var gArr=Array.isArray(d.genres)?d.genres:[];
+var ids=Array.isArray(d.genres)?d.genres.map(function(g){return typeof g==='object'?g.id:g;}):(d.genre_ids||[]);
+var pr=null;
+if(ids.indexOf(16)!==-1&&d.original_language==='ja')pr='Аниме';
+else if(ids.indexOf(10763)!==-1)pr='Новости';
+else if(ids.indexOf(10767)!==-1)pr='Ток-шоу';
+else if(ids.indexOf(10764)!==-1)pr='Реалити-шоу';
+else if(ids.indexOf(99)!==-1)pr='Документальный';
+else if(ids.indexOf(10766)!==-1)pr='Мыльная опера';
+else if(ids.indexOf(16)!==-1)pr=isT?'Мультсериал':'Мультфильм';
+var r=[];
+if(pr)r.push(pr);
+for(var i=0;i<gArr.length&&r.length<(max||2);i++){
+var g=gArr[i];if(!g)continue;
+var id=typeof g==='object'?g.id:g;
+if(pr&&id===16)continue;
+var nm=Lampa.Utils.capitalizeFirstLetter(typeof g==='object'?g.name:g);
+if(nm&&r.indexOf(nm)===-1)r.push(nm);
+}
+if(!r.length&&!gArr.length&&fb)return[ALLG[ids[0]]||(isT?'Сериал':'Фильм')];
+return r;
+}
+function setupObservers(){
+var CMO=new MutationObserver(function(muts){
+for(var i=0;i<muts.length;i++){
+var an=muts[i].addedNodes;
+for(var j=0;j<an.length;j++){
+var n=an[j];
+if(n.nodeType!==1)continue;
+for(var k=0;k<HOOKS.cards.length;k++){
+var h=HOOKS.cards[k];
+if(h.forAll)h.fn(n);
+else{
+if(n.classList&&n.classList.contains('card'))h.fn(n);
+if(n.querySelectorAll&&n.querySelectorAll('.card').length)[].forEach.call(n.querySelectorAll('.card'),h.fn);
+}
+}
+}
+}
+});
+CMO.observe(document.body,{childList:true,subtree:true});
+GIO=typeof IntersectionObserver!=='undefined'?new IntersectionObserver(function(es){
+for(var a=0;a<es.length;a++){
+var e=es[a];
+if(!e.isIntersecting)continue;
+GIO.unobserve(e.target);
+for(var i=0;i<HOOKS.intersect.length;i++)HOOKS.intersect[i](e.target);
+}
+},{rootMargin:'100px'}):null;
+Lampa.Listener.follow('full',function(e){
+if(e.type!=='complite')return;
+for(var i=0;i<HOOKS.full.length;i++)HOOKS.full[i](e);
+});
+Lampa.Listener.follow('app',function(e){
+if(e.type==='destroy'){
+CMO.disconnect();
+if(GIO)GIO.disconnect();
+}
+});
+}
 function initManager(){
 var U=Lampa.Utils,L=Lampa.Lang,CT=Lampa.Controller,LT=Lampa.Listener,N=new Lampa.Reguest();
 var CYR=/[\u0400-\u04FF]/,LAT=/[A-Za-z\u00C0-\u024F]/,DIG=/[0-9]/;
@@ -113,13 +171,7 @@ return(t+' '+(d?d.split('-')[0]:'')+' трейлер на русском').trim(
 function sits(vs){
 return vs.map(function(v){
 var th=YTI+v.videoId+YTS;
-return{
-title:U.shortText(v.title||'',50),
-subtitle:(v.author||'')+(v.publishedText?' - '+v.publishedText:''),
-id:v.videoId,url:YTU+v.videoId,youtube:true,
-icon:IMG1+th+IMG2,
-template:'selectbox_icon',thumbnail:th
-};
+return{title:U.shortText(v.title||'',50),subtitle:(v.author||'')+(v.publishedText?' - '+v.publishedText:''),id:v.videoId,url:YTU+v.videoId,youtube:true,icon:IMG1+th+IMG2,template:'selectbox_icon',thumbnail:th};
 });
 }
 function bng(vs){
@@ -128,16 +180,7 @@ if(!vs||!vs.results||!vs.results.length)return{myLang:[],enLang:[]};
 vs.results.forEach(function(el){
 var dt=U.parseTime(el.published_at).full;
 var th=el.icon||YTI+el.key+YTS;
-it.push({
-title:U.shortText(el.name,50),
-subtitle:(el.official?L.translate('full_trailer_official'):L.translate('full_trailer_no_official'))+' - '+dt,
-id:el.key,player:el.player,code:el.iso_639_1,
-time:new Date(el.published_at).getTime(),
-url:el.url||YTU+el.key,
-youtube:typeof el.youtube!=='undefined'?el.youtube:true,
-icon:IMG1+th+IMG2,
-template:'selectbox_icon',thumbnail:th
-});
+it.push({title:U.shortText(el.name,50),subtitle:(el.official?L.translate('full_trailer_official'):L.translate('full_trailer_no_official'))+' - '+dt,id:el.key,player:el.player,code:el.iso_639_1,time:new Date(el.published_at).getTime(),url:el.url||YTU+el.key,youtube:typeof el.youtube!=='undefined'?el.youtube:true,icon:IMG1+th+IMG2,template:'selectbox_icon',thumbnail:th});
 });
 it.sort(function(a,b){return a.time>b.time?-1:a.time<b.time?1:0;});
 var ml=it.filter(function(i){return i.code===S.field('tmdb_lang');});
@@ -178,10 +221,8 @@ var c=cg(ml,[],elg);
 if(c.length)opn(c);else NS(NF);
 });
 }
-function rt(){
-LT.follow('full',function(e){
-if(e.type!=='complite')return;
-var m=e.data.movie;
+function rtf(e){
+var m=e.data&&e.data.movie;
 if(!m||m.adult)return;
 var r=e.link.activity.render();
 var q=bq(m);
@@ -199,11 +240,8 @@ b.on('hover:enter',function(){otbe(q,{myLang:[],enLang:[]},r);});
 if(tr.length){
 var an=tr.find('.button--options');
 if(an.length)an.before(b);else tr.append(b);
-}else{
-r.find('.full-start__buttons').first().append(b);
+}else r.find('.full-start__buttons').first().append(b);
 }
-}
-});
 }
 function rtw(){
 document.head.insertAdjacentHTML('beforeend','<style>.head .open--broadcast,.head .open--profile,.head .notice--icon,.button--options{display:none!important}</style>');
@@ -217,7 +255,7 @@ rq.data.results=rq.data.results.filter(ki);
 });
 Lampa.Component.add('cub_now_watching_category',cc(function(u,pg,ok,fail){lcl(pg,function(d){d?ok(d):fail();});}));
 rcr(1);
-rt();
+HOOKS.full.push(rtf);
 }
 function st(){
 Lampa.SettingsApi.addComponent({component:CN,name:'Плагины',icon:'⚙'});
@@ -280,31 +318,9 @@ if(x>2&&x+s.length<t.length-2){var p2=t.slice(x+s.length);if(p2.length>=3)return
 }
 return null;
 }
-function GGL(m,mx){
-var isT=!!m.name,g=m.genres||[];
-var ids=g.map(function(x){return typeof x==='object'?x.id:x;});
-var chk=[[16,m.original_language==='ja','Аниме'],[10763,1,'Новости'],[10767,1,'Ток-шоу'],[10764,1,'Реалити-шоу'],[99,1,'Документальный'],[10766,1,'Мыльная опера'],[16,1,isT?'Мультсериал':'Мультфильм']];
-var pr=null;
-for(var i=0;i<chk.length;i++){if(chk[i][1]&&ids.indexOf(chk[i][0])!==-1){pr=chk[i][2];break;}}
-var r=[];
-if(pr)r.push(pr);
-for(var j=0;j<g.length&&r.length<(mx||2);j++){
-var x=g[j];if(!x)continue;
-var id=typeof x==='object'?x.id:x;
-if(pr&&id===16)continue;
-var nm=U.capitalizeFirstLetter(typeof x==='object'?x.name:x);
-if(nm&&r.indexOf(nm)===-1)r.push(nm);
-}
-return r;
-}
 function SL(s){return L.translate('tv_status_'+s.toLowerCase().replace(/ /g,'_'));}
 function FR(m){if(!m||m<=0)return'';var h=Math.floor(m/60);return(h>0?h+'ч ':'')+(m%60)+'м';}
-function FB(b){
-if(!b||b<=0)return'';
-if(b>=1e9)return Math.round(b/1e8)/10+' млрд $';
-if(b>=1e6)return Math.round(b/1e6)+' млн $';
-return Math.round(b/1e3)+' тыс $';
-}
+function FB(b){if(!b||b<=0)return'';if(b>=1e9)return Math.round(b/1e8)/10+' млрд $';if(b>=1e6)return Math.round(b/1e6)+' млн $';return Math.round(b/1e3)+' тыс $';}
 function MRB(rd){
 if(!S.field('card_interfice_reactions')||(window.lampa_settings&&window.lampa_settings.disable_features&&window.lampa_settings.disable_features.reactions))return null;
 if(!rd||!rd.result||!rd.result.length)return null;
@@ -327,10 +343,7 @@ return f.length?TM.image('t/p/original'+f[0].file_path):null;
 function GP(m){
 var le=m.last_episode_to_air,cs=le?le.season_number:0;
 var ts=m.number_of_seasons||0,te=m.number_of_episodes||0,at=0;
-if(m.seasons&&le){
-for(var i=0;i<m.seasons.length;i++){var s=m.seasons[i];if(s.season_number>0&&s.season_number<cs)at+=s.episode_count||0;}
-at+=le.episode_number||0;
-}
+if(m.seasons&&le){for(var i=0;i<m.seasons.length;i++){var s=m.seasons[i];if(s.season_number>0&&s.season_number<cs)at+=s.episode_count||0;}at+=le.episode_number||0;}
 var net='',ne=m.next_episode_to_air;
 if(ne&&ne.air_date){
 var d=Math.ceil((U.parseToDate(ne.air_date).getTime()-Date.now())/864e5);
@@ -352,18 +365,7 @@ return(t&&t!==k)?t:(c.iso_3166_1||c.name||'');
 var rls=!isT&&m.status&&m.status.toLowerCase()==='released';
 var up='';
 if(!isT&&m.status&&!rls)up=JP([SL(m.status),m.release_date&&U.parseTime(m.release_date).short]);
-return{
-year:rel.slice(0,4),
-runtime:FR((m.episode_run_time||[])[0]||m.runtime||0),
-countries:co.join(', '),
-genres:GGL(m,2).join(', '),
-tmdb:parseFloat(m.vote_average)||0,
-companies:(m.production_companies||[]).slice(0,2).map(function(c){return c.name;}).filter(Boolean).join(', '),
-budget:FB(m.budget),
-tv:isT?GP(m):null,
-releasedLabel:rls?SL(m.status):'',
-upcomingStatus:up
-};
+return{year:rel.slice(0,4),runtime:FR((m.episode_run_time||[])[0]||m.runtime||0),countries:co.join(', '),genres:genreList(m,2).join(', '),tmdb:parseFloat(m.vote_average)||0,companies:(m.production_companies||[]).slice(0,2).map(function(c){return c.name;}).filter(Boolean).join(', '),budget:FB(m.budget),tv:isT?GP(m):null,releasedLabel:rls?SL(m.status):'',upcomingStatus:up};
 }
 function LI(m,isT,cb){
 var u=TM.api((isT?'tv':'movie')+'/'+m.id+'/images?api_key='+TM.key()+'&language=ru&include_image_language=ru,null');
@@ -541,15 +543,8 @@ var sv=(LB&&$.contains(cont[0],LB))?LB:null;
 CT.collectionFocus(sv||fb[0],cont);
 },50);
 }
-function IC_(){
-window.lampa_settings=window.lampa_settings||{};
-window.lampa_settings.disable_features=window.lampa_settings.disable_features||{};
-window.lampa_settings.disable_features.metadata=true;
-P.prepare();
-ATS(32);
-var curTok=null,curFC=null,curW=null,fT;
-LT.follow('full',function(e){
-if(e.type!=='complite')return;
+var curTok=null,curFC=null,curW=null,fT=null;
+function FCF(e){
 var fc=e.link;
 var tok={};
 curTok=tok;
@@ -589,7 +584,7 @@ if(im.logo)P.setTitleLogo(te,im.logo);
 if(im.poster)P.applyPoster(cx,im.poster);else P.revealPoster(cx);
 });
 },0);
-});
+}
 LT.follow('activity',function(e){
 if(e.type==='archive'&&e.component==='full'&&TV){
 $('body').addClass('f-o').removeClass('f-s');
@@ -608,8 +603,12 @@ P.closeCard();
 }
 }
 });
-}
-function IB(){
+window.lampa_settings=window.lampa_settings||{};
+window.lampa_settings.disable_features=window.lampa_settings.disable_features||{};
+window.lampa_settings.disable_features.metadata=true;
+P.prepare();
+ATS(32);
+HOOKS.full.push(FCF);
 LT.follow('full',function(e){
 if(e.type!=='complite')return;
 var act=e.object&&e.object.activity;
@@ -632,13 +631,41 @@ LT.follow('app',function(e){
 if(e.type==='destroy'){if(RTI)clearTimeout(RTI);if(FTI)clearTimeout(FTI);LB=null;}
 });
 }
-IC_();IB();
+// === ЖАНРЫ (патч — переопределяет Part 1) ===
+function genreList(d, max, useMap){
+if(!d)return[];
+if(d.profile_path!==undefined||d.known_for_department)return[];
+var isT=!!(d.name||d.original_name||d.first_air_date);
+var gArr=Array.isArray(d.genres)?d.genres:[];
+var ids=Array.isArray(d.genres)?d.genres.map(function(g){return typeof g==='object'?g.id:g;}):(d.genre_ids||[]);
+var pr=null;
+if(ids.indexOf(16)!==-1&&d.original_language==='ja')pr='Аниме';
+else if(ids.indexOf(10763)!==-1)pr='Новости';
+else if(ids.indexOf(10767)!==-1)pr='Ток-шоу';
+else if(ids.indexOf(10764)!==-1)pr='Реалити-шоу';
+else if(ids.indexOf(99)!==-1)pr='Документальный';
+else if(ids.indexOf(10766)!==-1)pr='Мыльная опера';
+else if(ids.indexOf(16)!==-1)pr=isT?'Мультсериал':'Мультфильм';
+var r=[];
+if(pr)r.push(pr);
+if(useMap){
+if(!r.length)return ids.length?[ALLG[ids[0]]||(isT?'Сериал':'Фильм')]:[];
+return r;
+}
+for(var i=0;i<gArr.length&&r.length<(max||2);i++){
+var g=gArr[i];if(!g)continue;
+var id=typeof g==='object'?g.id:g;
+if(pr&&id===16)continue;
+var nm=Lampa.Utils.capitalizeFirstLetter(typeof g==='object'?g.name:g);
+if(nm&&r.indexOf(nm)===-1)r.push(nm);
+}
+return r;
 }
 function initIFACE(){
 var CL=200;
 var PTD=Lampa.Utils.parseToDate;
 var TM=Lampa.TMDB,LT=Lampa.Listener;
-var MO=null,A=false,NET=new Lampa.Reguest();
+var A=false;
 var IF={},SC={};
 var MS=[
 ':root{--fm-top:0px;--fm-bg:#262829;--fm-blur:none}',
@@ -689,7 +716,6 @@ var CS=[
 'body.iface .card__badge-right .card__quality>div{display:inline}',
 'body.iface .card__badge-right .card__vote{position:static!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;padding:0!important;border-radius:0!important;visibility:visible!important}'
 ].join('');
-var G={28:'Боевик',12:'Приключения',16:'Мультфильм',35:'Комедия',80:'Криминал',99:'Документальный',18:'Драма',10751:'Семейный',14:'Фэнтези',36:'История',27:'Ужасы',10402:'Музыка',9648:'Детектив',10749:'Мелодрама',878:'Фантастика',10770:'Телефильм',53:'Триллер',10752:'Военный',37:'Вестерн',10759:'Экшен и Приключения',10762:'Детский',10763:'Новости',10764:'Реалити-шоу',10765:'НФ и Фэнтези',10766:'Мыльная опера',10767:'Ток-шоу',10768:'Война и Политика'};
 function C(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
 function M(t,i,c){return{text:t,icon:i,color:c};}
 function ZP(y){return'Запланировано'+(y?' '+y:'');}
@@ -731,20 +757,7 @@ var t=d.title||d.name||(te?te.textContent:'')||'';
 if(t)ot.textContent=t;else ot.style.display='none';
 RE(card);
 }
-function GL(d){
-if(!d||d.profile_path!==undefined||d.known_for_department)return'';
-var isT=!!(d.name||d.original_name);
-var ids=Array.isArray(d.genres)?d.genres.map(function(g){return(g&&typeof g==='object')?g.id:g;}):(d.genre_ids||[]);
-var an=ids.indexOf(16)!==-1;
-if(an&&d.original_language==='ja')return'Аниме';
-if(ids.indexOf(10763)!==-1)return'Новости';
-if(ids.indexOf(10767)!==-1)return'Ток-шоу';
-if(ids.indexOf(10764)!==-1)return'Реалити-шоу';
-if(ids.indexOf(99)!==-1)return'Документальный';
-if(ids.indexOf(10766)!==-1)return'Мыльная опера';
-if(an)return isT?'Мультсериал':'Мультфильм';
-return G[ids[0]]||(isT?'Сериал':'Фильм');
-}
+function GL(d){var r=genreList(d,1,true);return r.length?r[0]:'';}
 function PL(card){
 if(!A||!card.card_data)return;
 var ts=card.querySelectorAll('.card__type');
@@ -756,13 +769,7 @@ var el=C('div','card__type',l);
 var b=card.querySelector('.card__badge');var br=card.querySelector('.card__badge-right');
 if(b&&br)b.insertBefore(el,br);else v.appendChild(el);
 }
-function DU(ds){
-if(!ds)return-1;
-var td=new Date();td.setHours(0,0,0,0);
-var tm=PTD(ds).getTime();
-if(isNaN(tm))return-1;
-return Math.round((tm-td.getTime())/86400000);
-}
+function DU(ds){if(!ds)return-1;var td=new Date();td.setHours(0,0,0,0);var tm=PTD(ds).getTime();if(isNaN(tm))return-1;return Math.round((tm-td.getTime())/86400000);}
 function FDL(ds,px){
 if(!ds)return px?'Премьера':null;
 var p=ds.split('-');
@@ -788,13 +795,7 @@ var l=i.last_episode_to_air,n=i.next_episode_to_air,ss=i.seasons||[];
 if(!l&&ss.length){
 var td=new Date();td.setHours(0,0,0,0);
 var ls=null,k;
-for(k=0;k<ss.length;k++){
-var s=ss[k];
-if(s.season_number>0&&s.episode_count>0&&s.air_date){
-var t=PTD(s.air_date).getTime();
-if(!isNaN(t)&&t<=td.getTime()&&(!ls||s.season_number>ls.season_number))ls=s;
-}
-}
+for(k=0;k<ss.length;k++){var s=ss[k];if(s.season_number>0&&s.episode_count>0&&s.air_date){var t=PTD(s.air_date).getTime();if(!isNaN(t)&&t<=td.getTime()&&(!ls||s.season_number>ls.season_number))ls=s;}}
 if(!ls){for(k=0;k<ss.length;k++){var s2=ss[k];if(s2.season_number>0&&s2.episode_count>0&&(!ls||s2.season_number>ls.season_number))ls=s2;}}
 if(ls)l={season_number:ls.season_number,episode_number:ls.episode_count};
 }
@@ -820,10 +821,7 @@ if(ny&&i.first_air_date)return M(FDL(i.first_air_date,'Премьера '),'✦'
 var dl=FDL(i.first_air_date,'');
 return M(dl||'Онгоинг','▶','#00E676');
 }
-if(st==='In Production'){
-if(!i.first_air_date)return M('В производстве','❱','#E040FB');
-return M(FDL(i.first_air_date,'Премьера '),'✦','#E040FB');
-}
+if(st==='In Production'){if(!i.first_air_date)return M('В производстве','❱','#E040FB');return M(FDL(i.first_air_date,'Премьера '),'✦','#E040FB');}
 if(st==='Planned')return M(ZP(yr),'❱','#E040FB');
 if(st==='Ended')return M('Завершён','✔','#FFD740');
 if(st==='Canceled')return M('Отменён','✘','#FF5252');
@@ -845,10 +843,7 @@ function GMV(i){
 var st=i.status,rd=i.release_date,yr=(rd||'').split('-')[0];
 if(st==='Rumored')return M('По слухам'+(yr?' '+yr:''),'❱','#E040FB');
 if(st==='Planned')return M(ZP(yr),'❱','#E040FB');
-if(st==='In Production'||st==='Post Production'){
-if(!rd)return M('В производстве','❱','#E040FB');
-return M(FDL(rd,'Премьера '),'✦','#E040FB');
-}
+if(st==='In Production'||st==='Post Production'){if(!rd)return M('В производстве','❱','#E040FB');return M(FDL(rd,'Премьера '),'✦','#E040FB');}
 if(st==='Canceled')return M('Отменён','✘','#FF5252');
 return null;
 }
@@ -861,13 +856,7 @@ l.appendChild(ic);l.appendChild(tx);
 var sr=ce.querySelector('.card__status-row');
 if(sr)sr.appendChild(l);else ve.appendChild(l);
 }
-function AL(ce,li,ei){
-if(!A||ce._tvsDone)return;
-ce._tvsDone=true;
-if(!ce.card_data||ce.card_data.id!==ei)return;
-if(!li||!li.text)return;
-RSL(ce,li);
-}
+function AL(ce,li,ei){if(!A||ce._tvsDone)return;ce._tvsDone=true;if(!ce.card_data||ce.card_data.id!==ei)return;if(!li||!li.text)return;RSL(ce,li);}
 function LCS(ce,d){
 if(!A||ce._tvsDone)return;
 if(d.known_for_department!==undefined||(d.profile_path&&!d.poster_path&&!d.backdrop_path)){ce._tvsDone=true;return;}
@@ -877,7 +866,8 @@ var ck=(isTV?'tv':'movie')+'_'+d.id;
 if(Object.prototype.hasOwnProperty.call(SC,ck)){AL(ce,SC[ck],d.id);return;}
 if(IF[ck]){IF[ck].push(ce);return;}
 IF[ck]=[ce];
-NET.silent(
+var NC=new Lampa.Reguest();
+NC.silent(
 TM.api((isTV?'tv/':'movie/')+d.id+'?api_key='+TM.key()),
 function(resp){
 var q=IF[ck]||[];delete IF[ck];
@@ -915,17 +905,11 @@ if(node.querySelectorAll){var cs=node.querySelectorAll('.card');for(var i=0;i<cs
 }
 function ICARDS(){
 if(!A)return;
-if(!MO)MO=new MutationObserver(function(muts){
-if(!A)return;
-for(var i=0;i<muts.length;i++){var an=muts[i].addedNodes;for(var j=0;j<an.length;j++)PN(an[j]);}
-});
-MO.observe(document.body,{childList:true,subtree:true});
 var cs=document.querySelectorAll('.card');
 for(var i=0;i<cs.length;i++)HC(cs[i]);
 }
 function DCARDS(){
 A=false;IF={};SC={};
-if(MO){MO.disconnect();MO=null;}
 document.body.classList.remove('iface');
 var sc=document.getElementById('floating-cards-plugin');if(sc)sc.parentNode.removeChild(sc);
 var sm=document.getElementById('floating-menu-plugin');if(sm)sm.parentNode.removeChild(sm);
@@ -938,11 +922,15 @@ if(A)return;
 A=true;
 document.body.classList.add('iface');
 if(!document.getElementById('floating-cards-plugin'))document.head.insertAdjacentHTML('beforeend','<style id="floating-cards-plugin">'+CS+'</style>');
-IFM();ICARDS();
+IFM();
+HOOKS.cards.push({fn:PN,forAll:true});
+ICARDS();
 }
 LT.follow('app',function(e){if(e.type==='destroy')DCARDS();});
 START();
 }
+
+// === QUAL ===
 function initQUAL(){
 var SV=['http://jac.red','https://jr.maxvol.pro'];
 var R_TS=/\b(tsrip|ts|telesync|telecine|cam|camrip|workprint|wp|scr|screener|dvdscr|dcprip)\b|звук\s*с\s*ts|sound\s*ts|audio\s*ts|dub\s*ts/i;
@@ -950,7 +938,6 @@ var R_4K=/\b(2160p|2160р|4k|uhd|4к)\b/i;
 var R_HD=/\b(1080p|1080р|720p|720р|blu\-ray|bdrip|bdremux|web\-dl|webdl|web\-dlrip|webrip|hdtv|hdtvrip|hddvd|hddvdrip|fullhd|fhd|hd|hdrip)\b/i;
 var N=new Lampa.Reguest();
 var QC={},QCS=0;
-var IO=null;
 function GQ(t){
 if(!t)return null;
 if(R_TS.test(t))return'TS';
@@ -1003,22 +990,11 @@ var bi=v.querySelector('.card__bottom-info');
 if(bi)bi.insertBefore(b,bi.firstChild);else v.appendChild(b);
 }
 function PCQ(c){var d=c.card_data;if(!d||!d.id)return;FQ(d,function(q){if(!q)return;UC(c,q);});}
-function OC(c){
-if(!c.card_data||!c.card_data.id||c.dataset.qlty)return;
-c.dataset.qlty='1';
-if(IO)IO.observe(c);else PCQ(c);
-}
-if(typeof IntersectionObserver!=='undefined'){
-IO=new IntersectionObserver(function(es){
-for(var a=0;a<es.length;a++){var e=es[a];if(!e.isIntersecting)continue;IO.unobserve(e.target);PCQ(e.target);}
-},{rootMargin:'100px'});
-}
-var CO=new MutationObserver(function(ms){
-for(var a=0;a<ms.length;a++){var an=ms[a].addedNodes;for(var b=0;b<an.length;b++){var n=an[b];if(n.nodeType!==1)continue;if(n.classList&&n.classList.contains('card'))OC(n);[].forEach.call(n.querySelectorAll('.card'),OC);}}
-});
-CO.observe(document.body,{childList:true,subtree:true});
-Lampa.Listener.follow('full',function(e){
-if(e.type!=='complite'||!e.data||!e.data.movie)return;
+function OC(c){if(!c.card_data||!c.card_data.id||c.dataset.qlty)return;c.dataset.qlty='1';if(GIO)GIO.observe(c);else PCQ(c);}
+HOOKS.cards.push({fn:OC,forAll:false});
+HOOKS.intersect.push(PCQ);
+HOOKS.full.push(function(e){
+if(!e.data||!e.data.movie||!e.object||!e.object.activity)return;
 FQ(e.data.movie,function(q){
 if(!q)return;
 var c=e.object.activity.render().find('.full-start-new__rate-line, .full-start__rate-line, .full-start__tags');
@@ -1027,11 +1003,10 @@ c.find('.tag--quality').remove();
 c[0].appendChild(MB(q,'full-start__tag tag--quality'));
 });
 });
-Lampa.Listener.follow('app',function(e){
-if(e.type==='destroy'){if(IO)IO.disconnect();CO.disconnect();}
-});
 [].forEach.call(document.querySelectorAll('.card'),OC);
 }
+
+// === KPR ===
 function initKPR(){
 var CS1=15*864e5,CE=864e5,CSRC=108e5;
 var AK='14342b35-714b-449d-bf10-30d0d9ac22e6';
@@ -1085,23 +1060,11 @@ if(id){SC1(card.id,{kp_id:id},'search');GRBI(id,card,cb);}else sbt();
 }else sbt();
 }
 function PCR(card){if(!card||!card.card_data)return;FR(card.card_data,function(kp,tm){UCV(card,kp,tm);});}
-var IO=null;
-if(typeof IntersectionObserver!=='undefined'){
-IO=new IntersectionObserver(function(es){for(var a=0;a<es.length;a++){var e=es[a];if(!e.isIntersecting)continue;IO.unobserve(e.target);PCR(e.target);}},{rootMargin:'100px'});
-}
-function OC(card){
-if(!card.card_data||!card.card_data.id||card.dataset.kp)return;
-var d=card.card_data;
-if(!d.release_date&&!d.first_air_date)return;
-card.dataset.kp='true';
-if(IO)IO.observe(card);else PCR(card);
-}
-var CO=new MutationObserver(function(ms){
-for(var a=0;a<ms.length;a++){var an=ms[a].addedNodes;for(var b=0;b<an.length;b++){var n=an[b];if(n.nodeType!==1)continue;if(n.classList&&n.classList.contains('card'))OC(n);if(n.querySelectorAll)[].forEach.call(n.querySelectorAll('.card'),OC);}}
-});
-CO.observe(document.body,{childList:true,subtree:true});
-Lampa.Listener.follow('full',function(e){
-if(e.type!=='complite'||!e.data||!e.data.movie)return;
+function OC(card){if(!card.card_data||!card.card_data.id||card.dataset.kp)return;var d=card.card_data;if(!d.release_date&&!d.first_air_date)return;card.dataset.kp='true';if(GIO)GIO.observe(card);else PCR(card);}
+HOOKS.cards.push({fn:OC,forAll:false});
+HOOKS.intersect.push(PCR);
+HOOKS.full.push(function(e){
+if(!e.data||!e.data.movie||!e.object||!e.object.activity)return;
 var card=e.data.movie;
 if(!card.release_date&&!card.first_air_date)return;
 var r=e.object.activity.render();
@@ -1112,11 +1075,10 @@ $('.info__rate',r).after('<div style="width:2em;margin-top:1em;margin-right:1em"
 FR(card,function(kp,tm){SFR(kp,tm,r);});
 }
 });
-Lampa.Listener.follow('app',function(e){
-if(e.type==='destroy'){if(IO)IO.disconnect();CO.disconnect();}
-});
 [].forEach.call(document.querySelectorAll('.card'),OC);
 }
+
+// === RUS ===
 function initRUS(){
 var N=new Lampa.Reguest();
 var M_='discover/movie?with_original_language=ru&',T_='discover/tv?with_original_language=ru&';
@@ -1140,24 +1102,15 @@ return{now:f(t),month:f(m),year:f(y)};
 function GQ(){
 var d=GD();
 return{
-nowPlaying:[
-M_+'with_runtime.gte=71&primary_release_date.gte='+d.month+'&primary_release_date.lte='+d.now+'&sort_by=popularity.desc&page=1',
-T_+'first_air_date.gte='+d.month+'&first_air_date.lte='+d.now+'&sort_by=popularity.desc&page=1'
-],
-yearlyPopular:[
-M_+'with_runtime.gte=71&primary_release_date.gte='+d.year+'&primary_release_date.lte='+d.now+'&sort_by=popularity.desc&page=1',
-T_+'first_air_date.gte='+d.year+'&first_air_date.lte='+d.now+'&sort_by=popularity.desc&page=1'
-],
+nowPlaying:[M_+'with_runtime.gte=71&primary_release_date.gte='+d.month+'&primary_release_date.lte='+d.now+'&sort_by=popularity.desc&page=1',T_+'first_air_date.gte='+d.month+'&first_air_date.lte='+d.now+'&sort_by=popularity.desc&page=1'],
+yearlyPopular:[M_+'with_runtime.gte=71&primary_release_date.gte='+d.year+'&primary_release_date.lte='+d.now+'&sort_by=popularity.desc&page=1',T_+'first_air_date.gte='+d.year+'&first_air_date.lte='+d.now+'&sort_by=popularity.desc&page=1'],
 movies:M_+'with_runtime.gte=71&without_genres=16,99&primary_release_date.lte='+d.now+'&sort_by=primary_release_date.desc',
 series:T_+'without_genres=16,10764,10767,99&first_air_date.lte='+d.now+'&sort_by=first_air_date.desc',
 cartoons:M_+'with_genres=16&with_runtime.gte=70&primary_release_date.lte='+d.now+'&sort_by=primary_release_date.desc',
 cartoonSeries:T_+'with_genres=16&first_air_date.lte='+d.now+'&sort_by=first_air_date.desc',
 reality:T_+'with_genres=10764&first_air_date.lte='+d.now+'&sort_by=first_air_date.desc',
 talkShows:T_+'with_genres=10767&first_air_date.lte='+d.now+'&sort_by=first_air_date.desc',
-documentary:[
-M_+'with_genres=99&primary_release_date.lte='+d.now+'&sort_by=primary_release_date.desc&page=1',
-T_+'with_genres=99&first_air_date.lte='+d.now+'&sort_by=first_air_date.desc&page=1'
-]
+documentary:[M_+'with_genres=99&primary_release_date.lte='+d.now+'&sort_by=primary_release_date.desc&page=1',T_+'with_genres=99&first_air_date.lte='+d.now+'&sort_by=first_air_date.desc&page=1']
 };
 }
 Lampa.Component.add('russian_category',function(params){
@@ -1178,26 +1131,12 @@ var SEC=IT.map(function(it){return function(cb){LD(it.q,it.t,cb,it.s);};});
 var RT={};
 IT.forEach(function(it){RT[it.t]={c:it.c,u:it.u||''};});
 comp.use({
-onCreate:function(){
-this.activity.loader(true);
-Lampa.Api.partNext(SEC,2,function(d){this.build(d);this.activity.loader(false);this.activity.toggle();}.bind(this),function(){this.empty();this.activity.loader(false);}.bind(this));
-},
-onNext:function(rs,rj){
-if(SEC.some(function(s){return typeof s==='function';}))Lampa.Api.partNext(SEC,2,rs,rj);
-else rj();
-},
+onCreate:function(){this.activity.loader(true);Lampa.Api.partNext(SEC,2,function(d){this.build(d);this.activity.loader(false);this.activity.toggle();}.bind(this),function(){this.empty();this.activity.loader(false);}.bind(this));},
+onNext:function(rs,rj){if(SEC.some(function(s){return typeof s==='function';}))Lampa.Api.partNext(SEC,2,rs,rj);else rj();},
 onInstance:function(item,id){
 item.use({
-onMore:function(){
-var r=RT[id.title];
-if(r)Lampa.Activity.push({url:r.u,title:id.title,component:r.c,page:1,source:'tmdb'});
-},
-onInstance:function(c,cd){
-c.use({
-onEnter:function(){Lampa.Router.call('full',cd);},
-onFocus:function(){Lampa.Background.change(Lampa.Utils.cardImgBackground(cd));}
-});
-}
+onMore:function(){var r=RT[id.title];if(r)Lampa.Activity.push({url:r.u,title:id.title,component:r.c,page:1,source:'tmdb'});},
+onInstance:function(c,cd){c.use({onEnter:function(){Lampa.Router.call('full',cd);},onFocus:function(){Lampa.Background.change(Lampa.Utils.cardImgBackground(cd));}});}
 });
 }
 });
@@ -1219,28 +1158,18 @@ var on=function(){if(++dn<2)return;var d={results:rs.sort(sf),total_pages:500,so
 [0,1].forEach(function(i){N.silent(BU(qs[i].replace(/page=1/,'page='+ap)),function(j){rs=rs.concat(j.results||[]);on();},on,false,{cache:{life:1440}});});
 };
 comp.use({
-onCreate:function(){
-this.activity.loader(true);
-LP(params.page||1,function(d){this.build(d);this.render().find('.category-full').addClass('cols--6');this.activity.loader(false);this.activity.toggle();}.bind(this));
-},
-onNext:function(rs){
-params.page=(params.page||1)+1;
-LP(params.page,rs);
-},
-onInstance:function(c,cd){
-c.use({
-onEnter:function(){Lampa.Router.call('full',cd);},
-onFocus:function(){Lampa.Background.change(Lampa.Utils.cardImgBackground(cd));}
-});
-}
+onCreate:function(){this.activity.loader(true);LP(params.page||1,function(d){this.build(d);this.render().find('.category-full').addClass('cols--6');this.activity.loader(false);this.activity.toggle();}.bind(this));},
+onNext:function(rs){params.page=(params.page||1)+1;LP(params.page,rs);},
+onInstance:function(c,cd){c.use({onEnter:function(){Lampa.Router.call('full',cd);},onFocus:function(){Lampa.Background.change(Lampa.Utils.cardImgBackground(cd));}});}
 });
 return comp;
 });
 });
 var SM='<svg width="36" height="36" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
-var AM=function(){Lampa.Menu.addButton(SM,'Русское',function(){Lampa.Activity.push({url:'',title:'Русский контент',component:'russian_category',page:1});});};
-AM();
+Lampa.Menu.addButton(SM,'Русское',function(){Lampa.Activity.push({url:'',title:'Русский контент',component:'russian_category',page:1});});
 }
+
+// === SWITCH TORRSERVER (всегда) ===
 function initTORR(){
 var R=new Lampa.Reguest();
 document.head.insertAdjacentHTML('beforeend','<style>.head__action.switch-server.focus img,.head__action.switch-server.hover img{-webkit-filter:brightness(.3);filter:brightness(.3)}</style>');
@@ -1252,7 +1181,6 @@ if(ip){var u='http://'+ip+':8090';S.set('torrserver_url_two',u);NS('TorrServer �
 else F();
 },F,false,{timeout:5000,dataType:'text'});
 };
-var AB=function(){
 if(!S.field('internal_torrclient')||S.get('torrserver_use_link')!=='two')return;
 var b=Lampa.Head.addIcon('<img src="./img/icons/settings/server.svg" />',SS).addClass('switch-server');
 Lampa.Listener.follow('activity',function(e){
@@ -1263,10 +1191,11 @@ if(t)SS();
 });
 var a=Lampa.Activity.active();
 b.toggle(a&&a.component==='torrents');
-};
-AB();
 }
+
+// === START ALL ===
 function startAll(){
+setupObservers();
 initManager();
 for(var i=0;i<PL.length;i++){
 var p=PL[i];
@@ -1277,8 +1206,8 @@ else if(p.inl==='iface')initIFACE();
 else if(p.inl==='qual')initQUAL();
 else if(p.inl==='kpr')initKPR();
 else if(p.inl==='rus')initRUS();
-else if(p.inl==='torr')initTORR();
 }
+initTORR();
 }
 if(window.appready)startAll();
 else Lampa.Listener.follow('app',function(e){if(e.type==='ready')startAll();});
