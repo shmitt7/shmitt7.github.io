@@ -276,6 +276,8 @@
             if (split) {  
                 titleEl.html(escapeHtml(split[0]) + '<br>' + escapeHtml(split[1]));  
                 titleEl.addClass('fcu-title-split');  
+            } else {  
+                titleEl.text(text);  
             }  
         },  
         setTitleLogo: function (titleEl, url) {  
@@ -517,6 +519,11 @@
                 currentWatcher = watchLateFields(render, isActive, dyn, rebuildDyn);  
                 var titleEl = platform.getTitle(render);  
                 if (!titleEl.length) return;  
+                /* ИСПРАВЛЕНИЕ: текст заголовка всегда берём из нативного  
+                   .full-start-new__title, а не из titleEl (который на  
+                   десктоп/моб. ветке создаётся как пустой span и раньше  
+                   давал пустую строку) */  
+                var rawTitle = render.find('.full-start-new__title').text().trim();  
                 var ctx = {  
                     render: render,  
                     right: right,  
@@ -538,8 +545,8 @@
                     platform.revealPoster(ctx);  
                     return;  
                 }  
-                var split = splitTitle(titleEl.text().trim());  
-                platform.setTitleText(titleEl, titleEl.text().trim(), split);  
+                var split = splitTitle(rawTitle);  
+                platform.setTitleText(titleEl, rawTitle, split);  
                 loadImages(movie, isTv, function (images) {  
                     if (!isActive()) return;  
                     if (images.logo) platform.setTitleLogo(titleEl, images.logo);  
