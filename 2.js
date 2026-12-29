@@ -9,7 +9,14 @@ Lampa.Utils.putScript(['https://cub.red/plugin/sport'],$.noop,$.noop,$.noop,fals
 var PL=[
 {url:'https://nb557.github.io/plugins/online_mod.js',nm:'Online Mod',ds:'Онлайн-просмотр | github/nb557'},
 {url:'http://z01.online/online.js?v=2',nm:'Z01 Online',ds:'Онлайн-просмотр | t/lampabyskaz'},
-{url:'https://levende.github.io/lampa-plugins/anti-dmca.js',nm:'Разблокировка DMCA',ds:'Обход DMCA | github/levende'}
+{url:'https://levende.github.io/lampa-plugins/anti-dmca.js',nm:'Разблокировка DMCA',ds:'Обход DMCA | github/levende'},
+{url:'https://shmitt7.github.io/card.js',nm:'Карточка фильма',ds:'Вид полной карточки',inl:'fc'},
+{url:'https://shmitt7.github.io/interface.js',nm:'Новый интерфейс',ds:'Вид карточек + плавающее меню',inl:'iface'},
+{url:'https://shmitt7.github.io/parser.js',nm:'Доп. кнопки Торрента',ds:'Управление парсерами'},
+{url:'https://shmitt7.github.io/quality.js',nm:'Отметка качества',ds:'Качество 4K/HD/TS',inl:'qual'},
+{url:'https://shmitt7.github.io/rating.js',nm:'Рейтинг КиноПоиск',ds:'КиноПоиск с логотипом',inl:'kpr'},
+{url:'https://shmitt7.github.io/russkoe.js',nm:'Русский контент',ds:'Категория Русское',inl:'rus'},
+{url:'https://shmitt7.github.io/torrserver.js',nm:'TorrServer Free',ds:'Торренты через публичные серверы'}
 ];
 function pk(p){return'shmitt7_'+encodeURIComponent(p.url).slice(0,60);}
 function en(k){var v=S.get(k,'true');return v===true||v==='true';}
