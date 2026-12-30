@@ -1,410 +1,536 @@
 (function () {
-if (window.interfaceLampa) return;
-window.interfaceLampa = true;
-var CL = 200;
-var PTD = Lampa.Utils.parseToDate;
-var TM = Lampa.TMDB, LT = Lampa.Listener;
-var MO = null, A = false, NET = new Lampa.Reguest();
-var IF = {}, SC = {};
-var MS = [
-':root{--fm-top:0px;--fm-bg:#262829;--fm-blur:none}',
-'body.black--style{--fm-bg:#000}',
-'body.glass--style{--fm-bg:rgba(0,0,0,.3);--fm-blur:blur(.8em)}',
-'body.glass--style-opacity--medium{--fm-bg:rgba(20,20,20,.6);--fm-blur:blur(.5em)}',
-'body.glass--style-opacity--blacked{--fm-bg:rgba(20,20,20,.9);--fm-blur:blur(.3em)}',
-'body.iface .wrap__left{position:fixed!important;margin-left:0!important;padding-top:0!important;height:auto!important;top:var(--fm-top)!important;left:1em!important;width:auto!important;min-width:15em!important;max-width:32em!important;max-height:calc(100vh - var(--fm-top) - .5em)!important;border-radius:1em!important;background:var(--fm-bg)!important;border:2px solid rgba(255,255,255,.25)!important;transform:translate3d(calc(-100% - 2em),0,0)!important;overflow:hidden!important;contain:layout style!important;will-change:transform!important;-webkit-backdrop-filter:var(--fm-blur)!important;backdrop-filter:var(--fm-blur)!important}',
-'body.iface .wrap__left>.scroll{height:auto!important;max-height:calc(100vh - var(--fm-top) - .5em)!important;overflow:hidden!important}',
-'body.iface .wrap__left .scroll--mask{-webkit-mask-image:none!important;mask-image:none!important}',
-'body.iface .wrap__left .scroll--mask .scroll__content{padding:0!important}',
-'body.iface .wrap__left .menu__list{padding-left:0!important}',
-'body.iface .wrap__left .menu__text{white-space:nowrap!important;padding-right:.6em!important}',
-'body.iface.menu--open .wrap__left{transform:translate3d(0,0,0)!important}',
-'body.iface.menu--open .wrap__content{transform:translate3d(0,0,0)!important}',
-'body.iface .wrap__left--hidden{visibility:visible!important}',
-'body.iface .settings__content,body.iface .selectbox__content{top:.5em!important;bottom:.5em!important;height:auto!important;max-height:calc(100vh - 1em)!important;border-radius:1em!important;background:var(--fm-bg)!important;border:2px solid rgba(255,255,255,.25)!important;overflow:hidden!important;display:flex!important;flex-direction:column!important;-webkit-backdrop-filter:var(--fm-blur)!important;backdrop-filter:var(--fm-blur)!important}',
-'body.iface.settings--open .settings__content,body.iface.selectbox--open .selectbox__content{transform:translate3d(calc(-100% - .5em),0,0)!important}',
-'body.iface .settings__head,body.iface .selectbox__head{flex-shrink:0!important}',
-'body.iface .settings__body,body.iface .selectbox__body{flex:1 1 auto!important;min-height:0!important;display:flex!important;flex-direction:column!important}',
-'body.iface .settings__content .scroll,body.iface .selectbox__content .scroll{flex:1 1 auto!important;min-height:0!important;height:auto!important}',
-'body.iface .settings__content .scroll--mask .scroll__content,body.iface .selectbox__content .scroll--mask .scroll__content{padding-bottom:.5em!important}',
-'body.iface .modal__content{border:2px solid rgba(255,255,255,.25)!important;border-radius:1em!important}',
-'body.iface.black--style .modal__content{background:#000!important}'
-].join('');
-var CS = [
-'body.iface .card[data-list-card]{height:auto!important}',
-'body.iface .card[data-list-card] .card__view{margin-bottom:0!important;background:#1a1a1a;border-radius:1em}',
-'body.iface .card[data-list-card] .card__title,body.iface .card[data-list-card] .card__age,body.iface .card[data-list-card] .card__promo,body.iface .card[data-list-card] .card-watched,body.iface .card[data-list-card] .card__marker{display:none!important}',
-'body.iface .card[data-list-card] .card__icons{top:.5em!important;left:auto!important;right:.5em!important;justify-content:flex-end!important}',
-'body.iface .card[data-list-card] .card__icons-inner{background:none!important;border-radius:0!important;flex-direction:column!important}',
-'body.iface .card[data-list-card] .card__icons-inner>.card__icon{margin-bottom:.2em}',
-'body.iface .card[data-list-card] .card__icon{filter:drop-shadow(0 1px 4px rgba(0,0,0,1)) drop-shadow(0 0 8px rgba(0,0,0,.9))!important}',
-'body.iface .card__overlay{position:absolute;left:0;right:0;bottom:0;padding:.3em .3em .15em .3em;background:rgb(40,40,40);border-radius:.5em .5em 1em 1em;box-shadow:0 .1em .2em rgba(0,0,0,.4);z-index:1;pointer-events:none;display:flex;flex-direction:column}',
-'body.iface .card__overlay-title{font-size:1.3em;font-weight:600;line-height:1.2;color:#fff;overflow:hidden;margin-bottom:.1em;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;word-break:normal;overflow-wrap:break-word;padding-bottom:.08em}',
-'body.iface .card--wide .card__overlay-title{font-size:1.2em;-webkit-line-clamp:1;line-clamp:1}',
-'body.iface .card__status-row{display:flex;align-items:baseline;margin-bottom:.1em;line-height:1;overflow:hidden;white-space:nowrap;min-width:0}',
-'body.iface .card__status-row:empty{display:none}',
-'body.iface .card__status-row .card__status{position:static!important;background:none!important;padding:0!important;font-size:.9em!important;display:flex!important;align-items:baseline!important;pointer-events:none;white-space:nowrap;visibility:visible!important}',
-'body.iface .card__status-row .card__status .tvs-icon{font-size:1.1em;margin-right:.2em;flex-shrink:0}',
-'body.iface .card__status-row .card__status .tvs-text{font-size:.9em;font-weight:500;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:1;min-width:0}',
-'body.iface .card__badge{display:flex;flex-wrap:nowrap;align-items:center;line-height:1;width:100%;overflow:hidden}',
-'body.iface .card__badge-year{font-size:.9em;line-height:1;color:#aaa;flex-shrink:0}',
-'body.iface .card__badge .card__type{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:.4em;color:#aaa;line-height:1;font-size:.9em;position:static!important;background:none!important;padding:0!important;visibility:visible!important}',
-'body.iface .card__badge-right{display:flex;align-items:center;flex-shrink:0;margin-left:auto}',
-'body.iface .card__badge-right>*+*{margin-left:.4em}',
-'body.iface .card__badge-right .card__quality{position:static!important;padding:0!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;border-radius:0!important;visibility:visible!important}',
-'body.iface .card__badge-right .card__quality>div{display:inline}',
-'body.iface .card__badge-right .card__vote{position:static!important;background:none!important;color:#fff!important;font-size:1.1em!important;line-height:1!important;font-weight:500;padding:0!important;border-radius:0!important;visibility:visible!important}'
-].join('');
-var G = {
-28:'Боевик',12:'Приключения',16:'Мультфильм',35:'Комедия',80:'Криминал',99:'Документальный',
-18:'Драма',10751:'Семейный',14:'Фэнтези',36:'История',27:'Ужасы',10402:'Музыка',
-9648:'Детектив',10749:'Мелодрама',878:'Фантастика',10770:'Телефильм',53:'Триллер',
-10752:'Военный',37:'Вестерн',10759:'Экшен и Приключения',10762:'Детский',10763:'Новости',
-10764:'Реалити-шоу',10765:'НФ и Фэнтези',10766:'Мыльная опера',10767:'Ток-шоу',10768:'Война и Политика'
-};
-function C(tag, cls, txt) {
-var e = document.createElement(tag);
-if (cls) e.className = cls;
-if (txt !== undefined) e.textContent = txt;
-return e;
-}
-function M(t, i, c) { return { text: t, icon: i, color: c }; }
-function ZP(y) { return 'Запланировано' + (y ? ' ' + y : ''); }
-function IFM() {
-if (!Lampa.Platform.screen('tv')) return;
-if (!document.getElementById('floating-menu-plugin')) {
-document.head.insertAdjacentHTML('beforeend', '<style id="floating-menu-plugin">' + MS + '</style>');
-}
-var h;
-function u() {
-if (!h || !h.isConnected) h = document.querySelector('.head');
-var hh = h ? h.getBoundingClientRect().height : 0;
-document.documentElement.style.setProperty('--fm-top', hh + 'px');
-}
-LT.follow('resize_end', u);
-Lampa.Storage.listener.follow('change', function (e) { if (e.name === 'interface_size') u(); });
-u();
-}
-function RE(card) {
-var v = card.querySelector('.card__view');
-if (!v) return;
-var sr = card.querySelector('.card__status-row');
-var b = card.querySelector('.card__badge');
-var br = card.querySelector('.card__badge-right');
-if (!sr || !b || !br) return;
-var st = v.querySelector('.card__status');
-var tp = v.querySelector('.card__type');
-if (st && st.parentNode === v) sr.appendChild(st);
-if (tp && tp.parentNode === v) b.insertBefore(tp, br);
-var q = card.querySelectorAll('.card__quality');
-var vt = card.querySelectorAll('.card__vote');
-var d = [], i;
-for (i = 0; i < q.length; i++) d.push(q[i]);
-for (i = 0; i < vt.length; i++) d.push(vt[i]);
-var cu = br.children;
-if (cu.length === d.length) {
-var same = true;
-for (i = 0; i < d.length; i++) if (cu[i] !== d[i]) { same = false; break; }
-if (same) return;
-}
-for (i = 0; i < d.length; i++) br.appendChild(d[i]);
-}
-function PO(card) {
-if (!A) return;
-var v = card.querySelector('.card__view');
-if (!v || v.querySelector('.card__overlay')) return;
-var d = card.card_data || {};
-var ov = C('div', 'card__overlay');
-var ot = C('div', 'card__overlay-title');
-var sr = C('div', 'card__status-row');
-var b = C('div', 'card__badge');
-var yr = ((d.release_date || d.first_air_date || d.release_year || '') + '').slice(0, 4);
-if (yr && yr !== '0000') b.appendChild(C('span', 'card__badge-year', yr));
-var br = C('div', 'card__badge-right');
-b.appendChild(br);
-ov.appendChild(ot);
-ov.appendChild(sr);
-ov.appendChild(b);
-v.appendChild(ov);
-var te = card.querySelector('.card__title');
-var t = d.title || d.name || (te ? te.textContent : '') || '';
-if (t) ot.textContent = t;
-else ot.style.display = 'none';
-RE(card);
-}
-function GL(d) {
-if (!d || d.profile_path !== undefined || d.known_for_department) return '';
-var isT = !!(d.name || d.original_name);
-var ids = Array.isArray(d.genres) ? d.genres.map(function (g) { return (g && typeof g === 'object') ? g.id : g; }) : (d.genre_ids || []);
-var an = ids.indexOf(16) !== -1;
-if (an && d.original_language === 'ja') return 'Аниме';
-if (ids.indexOf(10763) !== -1) return 'Новости';
-if (ids.indexOf(10767) !== -1) return 'Ток-шоу';
-if (ids.indexOf(10764) !== -1) return 'Реалити-шоу';
-if (ids.indexOf(99) !== -1) return 'Документальный';
-if (ids.indexOf(10766) !== -1) return 'Мыльная опера';
-if (an) return isT ? 'Мультсериал' : 'Мультфильм';
-return G[ids[0]] || (isT ? 'Сериал' : 'Фильм');
-}
-function PL(card) {
-if (!A || !card.card_data) return;
-var ts = card.querySelectorAll('.card__type');
-for (var k = 0; k < ts.length; k++) {
-if (ts[k].textContent === 'TV') ts[k].parentNode.removeChild(ts[k]);
-}
-if (card.querySelector('.card__type')) return;
-var v = card.querySelector('.card__view');
-if (!v) return;
-var l = GL(card.card_data);
-if (!l) return;
-var el = C('div', 'card__type', l);
-var b = card.querySelector('.card__badge');
-var br = card.querySelector('.card__badge-right');
-if (b && br) b.insertBefore(el, br);
-else v.appendChild(el);
-}
-function DU(ds) {
-if (!ds) return -1;
-var td = new Date();
-td.setHours(0, 0, 0, 0);
-var tm = PTD(ds).getTime();
-if (isNaN(tm)) return -1;
-return Math.round((tm - td.getTime()) / 86400000);
-}
-function FDL(ds, px) {
-if (!ds) return px ? 'Премьера' : null;
-var p = ds.split('-');
-if (p.length === 1 && p[0].length === 4) return px + p[0];
-if (p.length === 2) return px + p[1] + '.' + p[0].slice(2);
-var d = DU(ds);
-if (d <= 0) return px ? px + p[2] + '.' + p[1] + '.' + p[0].slice(2) : null;
-if (d <= 30) return px + d + 'дн.';
-return px + p[2] + '.' + p[1] + '.' + p[0].slice(2);
-}
-function NES(n) {
-if (!n || !n.air_date) return '';
-var p = n.air_date.split('-');
-if (p.length === 1 && p[0].length === 4) return ' | ' + p[0];
-if (p.length === 2) return ' | ' + p[1] + '.' + p[0].slice(2);
-var d = DU(n.air_date);
-if (d < 0) return '';
-if (d <= 30) return ' | ' + d + 'дн.';
-return ' | ' + p[2] + '.' + p[1] + '.' + p[0].slice(2);
-}
-function BET(i) {
-var l = i.last_episode_to_air, n = i.next_episode_to_air, ss = i.seasons || [];
-if (!l && ss.length) {
-var td = new Date();
-td.setHours(0, 0, 0, 0);
-var ls = null, k;
-for (k = 0; k < ss.length; k++) {
-var s = ss[k];
-if (s.season_number > 0 && s.episode_count > 0 && s.air_date) {
-var t = PTD(s.air_date).getTime();
-if (!isNaN(t) && t <= td.getTime() && (!ls || s.season_number > ls.season_number)) ls = s;
-}
-}
-if (!ls) {
-for (k = 0; k < ss.length; k++) {
-var s2 = ss[k];
-if (s2.season_number > 0 && s2.episode_count > 0 && (!ls || s2.season_number > ls.season_number)) ls = s2;
-}
-}
-if (ls) l = { season_number: ls.season_number, episode_number: ls.episode_count };
-}
-if (!l) return null;
-var cs = l.season_number, at = 0;
-for (var j = 0; j < ss.length; j++) {
-var s3 = ss[j];
-if (s3.season_number > 0 && s3.season_number < cs) at += s3.episode_count;
-}
-at += l.episode_number;
-var sp = 'S' + cs, ep = 'E' + at;
-if (n) {
-var te = i.number_of_episodes;
-if (n.season_number > cs) {
-sp += '/S' + n.season_number;
-if (te && te > at) ep += '/E' + te;
-} else if (n.season_number === cs && te && te > at) {
-ep += '/E' + te;
-}
-}
-return sp + ':' + ep + NES(n);
-}
-function GTV(i) {
-var n = i.next_episode_to_air, st = i.status, et = BET(i);
-var ny = i.first_air_date && DU(i.first_air_date) > 0;
-var yr = (i.first_air_date || '').split('-')[0];
-if (!et || ny) {
-if (st === 'Returning Series' || (ny && st === 'In Production')) {
-if (ny && i.first_air_date) return M(FDL(i.first_air_date, 'Премьера '), '✦', '#E040FB');
-var dl = FDL(i.first_air_date, '');
-return M(dl || 'Онгоинг', '▶', '#00E676');
-}
-if (st === 'In Production') {
-if (!i.first_air_date) return M('В производстве', '❱', '#E040FB');
-return M(FDL(i.first_air_date, 'Премьера '), '✦', '#E040FB');
-}
-if (st === 'Planned') return M(ZP(yr), '❱', '#E040FB');
-if (st === 'Ended') return M('Завершён', '✔', '#FFD740');
-if (st === 'Canceled') return M('Отменён', '✘', '#FF5252');
-if (st === 'Pilot') return M('Пилот', '✔', '#FFD740');
-return null;
-}
-if (st === 'Returning Series' || st === 'In Production') {
-var nd = (n && n.air_date) ? DU(n.air_date) : 999;
-if (nd >= 0 && nd <= 8) return M(et, '▶', '#00E676');
-return M(et, '⏯︎', '#40C4FF');
-}
-if (st === 'Ended') return M(et, '✔', '#FFD740');
-if (st === 'Canceled') return M(et, '✘', '#FF5252');
-if (st === 'Pilot') return M('Пилот', '✔', '#FFD740');
-if (st === 'Planned') return M(ZP(yr), '❱', '#E040FB');
-return M(et, '⏯︎', '#40C4FF');
-}
-function GMV(i) {
-var st = i.status, rd = i.release_date, yr = (rd || '').split('-')[0];
-if (st === 'Rumored') return M('По слухам' + (yr ? ' ' + yr : ''), '❱', '#E040FB');
-if (st === 'Planned') return M(ZP(yr), '❱', '#E040FB');
-if (st === 'In Production' || st === 'Post Production') {
-if (!rd) return M('В производстве', '❱', '#E040FB');
-return M(FDL(rd, 'Премьера '), '✦', '#E040FB');
-}
-if (st === 'Canceled') return M('Отменён', '✘', '#FF5252');
-return null;
-}
-function RSL(ce, li) {
-var ve = ce.querySelector('.card__view');
-if (!ve) return;
-var l = C('div', 'card__status');
-var ic = C('span', 'tvs-icon');
-ic.style.color = li.color;
-ic.textContent = li.icon;
-var tx = C('span', 'tvs-text', li.text);
-l.appendChild(ic);
-l.appendChild(tx);
-var sr = ce.querySelector('.card__status-row');
-if (sr) sr.appendChild(l);
-else ve.appendChild(l);
-}
-function AL(ce, li, ei) {
-if (!A || ce._tvsDone) return;
-ce._tvsDone = true;
-if (!ce.card_data || ce.card_data.id !== ei) return;
-if (!li || !li.text) return;
-RSL(ce, li);
-}
-function LCS(ce, d) {
-if (!A || ce._tvsDone) return;
-if (d.known_for_department !== undefined || (d.profile_path && !d.poster_path && !d.backdrop_path)) {
-ce._tvsDone = true;
-return;
-}
-var isTV = !!(d.original_name || d.first_air_date);
-if (!(isTV || d.release_date || d.original_title)) { ce._tvsDone = true; return; }
-var ck = (isTV ? 'tv' : 'movie') + '_' + d.id;
-if (Object.prototype.hasOwnProperty.call(SC, ck)) { AL(ce, SC[ck], d.id); return; }
-if (IF[ck]) { IF[ck].push(ce); return; }
-IF[ck] = [ce];
-NET.silent(
-TM.api((isTV ? 'tv/' : 'movie/') + d.id + '?api_key=' + TM.key()),
-function (resp) {
-var q = IF[ck] || [];
-delete IF[ck];
-var li = (resp && resp.id) ? (isTV ? GTV(resp) : GMV(resp)) : null;
-if (Object.keys(SC).length > CL) SC = {};
-SC[ck] = li;
-for (var i = 0; i < q.length; i++) AL(q[i], li, d.id);
-},
-function () {
-var q = IF[ck] || [];
-delete IF[ck];
-for (var i = 0; i < q.length; i++) q[i]._tvsDone = true;
-},
-false,
-{ cache: { life: 1440 }, timeout: 10000 }
-);
-}
-function OCV() {
-this.removeEventListener('visible', OCV);
-if (!A || this._tvsDone) return;
-if (this.card_data) LCS(this, this.card_data);
-}
-function HC(card) {
-if (!A || card._tvsAttached) return;
-card._tvsAttached = true;
-if (!card.getAttribute('data-list-card')) {
-card.setAttribute('data-list-card', '1');
-PO(card);
-}
-PL(card);
-if (card.called_visible) { if (card.card_data) LCS(card, card.card_data); }
-else { card.addEventListener('visible', OCV); }
-}
-function FPC(node) {
-var el = node.parentNode;
-while (el && el !== document.body) {
-if (el.classList && el.classList.contains('card')) return el;
-el = el.parentNode;
-}
-return null;
-}
-function PN(node) {
-if (node.nodeType !== 1 || !node.isConnected) return;
-if (node.classList && node.classList.contains('card')) HC(node);
-else {
-var pc = FPC(node);
-if (pc && !(node.parentNode && node.parentNode.classList && node.parentNode.classList.contains('card__badge-right'))) RE(pc);
-}
-if (node.querySelectorAll) {
-var cs = node.querySelectorAll('.card');
-for (var i = 0; i < cs.length; i++) HC(cs[i]);
-}
-}
-function ICARDS() {
-if (!A) return;
-if (!MO) {
-MO = new MutationObserver(function (muts) {
-if (!A) return;
-for (var i = 0; i < muts.length; i++) {
-var an = muts[i].addedNodes;
-for (var j = 0; j < an.length; j++) PN(an[j]);
-}
-});
-}
-MO.observe(document.body, { childList: true, subtree: true });
-var cs = document.querySelectorAll('.card');
-for (var i = 0; i < cs.length; i++) HC(cs[i]);
-}
-function DCARDS() {
-A = false;
-IF = {};
-SC = {};
-if (MO) { MO.disconnect(); MO = null; }
-document.body.classList.remove('iface');
-var sc = document.getElementById('floating-cards-plugin');
-if (sc) sc.parentNode.removeChild(sc);
-var sm = document.getElementById('floating-menu-plugin');
-if (sm) sm.parentNode.removeChild(sm);
-document.documentElement.style.removeProperty('--fm-top');
-var ov = document.querySelectorAll('.card__overlay');
-for (var i = 0; i < ov.length; i++) ov[i].parentNode.removeChild(ov[i]);
-var lst = document.querySelectorAll('.card[data-list-card]');
-for (var j = 0; j < lst.length; j++) lst[j].removeAttribute('data-list-card');
-}
-function START() {
-if (A) return;
-A = true;
-document.body.classList.add('iface');
-if (!document.getElementById('floating-cards-plugin')) {
-document.head.insertAdjacentHTML('beforeend', '<style id="floating-cards-plugin">' + CS + '</style>');
-}
-IFM();
-ICARDS();
-}
-LT.follow('app', function (e) {
-if (e.type === 'ready') START();
-if (e.type === 'destroy') DCARDS();
-});
-if (window.appready) START();
+    'use strict';
+
+    function translate() {
+      Lampa.Lang.add({
+        lme_parser: {
+          ru: 'Каталог парсеров',
+          en: 'Parsers catalog',
+          uk: 'Каталог парсерів',
+          zh: '解析器目录' // Chinese translation
+        },
+        lme_parser_description: {
+          ru: 'Нажмите для выбора парсера из ',
+          en: 'Click to select a parser from the ',
+          uk: 'Натисніть для вибору парсера з ',
+          zh: '单击以从可用的 '
+        },
+        lme_parser_current: {
+          ru: 'Текущий выбор:',
+          en: 'Current selection:',
+          uk: 'Поточний вибір:',
+          zh: '当前选择：'
+        },
+        lme_parser_selected: {
+          ru: 'Выбрано',
+          en: 'Selected',
+          uk: 'Обрано',
+          zh: '已选择'
+        },
+        lme_parser_refresh: {
+          ru: 'Обновить проверку',
+          en: 'Refresh check',
+          uk: 'Оновити перевірку',
+          zh: '刷新检测'
+        },
+        lme_parser_none: {
+          ru: 'Не выбран',
+          en: 'Not selected',
+          uk: 'Не вибрано',
+          zh: '未选择'
+        },
+        lme_parser_none_description: {
+          ru: 'Без активного парсера',
+          en: 'No active parser',
+          uk: 'Без активного парсера',
+          zh: '未启用解析器'
+        },
+        lme_parser_health: {
+          ru: 'Индикация состояния парсеров',
+          en: 'Parser health indicator',
+          uk: 'Індикація стану парсерів',
+          zh: '解析器状态指示'
+        },
+        lme_parser_status_ok: {
+          ru: 'Доступен',
+          en: 'Available',
+          uk: 'Доступний',
+          zh: '可用'
+        },
+        lme_parser_status_auth: {
+          ru: 'Ошибка ключа',
+          en: 'Auth error',
+          uk: 'Помилка ключа',
+          zh: '密钥错误'
+        },
+        lme_parser_status_network: {
+          ru: 'Недоступен',
+          en: 'Unavailable',
+          uk: 'Недоступний',
+          zh: '不可用'
+        },
+        lme_parser_status_unknown: {
+          ru: 'Не проверен',
+          en: 'Unchecked',
+          uk: 'Не перевірено',
+          zh: '未检查'
+        },
+        lme_parser_status_checking: {
+          ru: 'Проверка...',
+          en: 'Checking...',
+          uk: 'Перевірка...',
+          zh: '检查中...'
+        },
+        lme_pubtorr: {
+          ru: 'Каталог TorrServer',
+          en: 'TorrServer catalog',
+          uk: 'Каталог TorrServer',
+          zh: '解析器目录' // Chinese translation
+        },
+        lme_pubtorr_description: {
+          ru: 'Бесплатные серверы от проекта LME',
+          en: 'Free servers from the LME project',
+          uk: 'Безкоштовні сервери від проєкту LME',
+          zh: '来自 LME 项目的免费服务器 '
+        },
+        lme_pubtorr_firstrun: {
+          "ru": "Привет! Ты установил плагин LME PubTorr, учти что если стоит Mods's то в разделе парсеров будет ошибка, которая не влияет на работу. Хочешь избавиться - оставь или LME PubTorr или Mods's.",
+          "en": "Hello! You have installed the LME PubTorr plugin. Note that if Mods's is enabled, there will be an error in the parsers section that does not affect functionality. If you want to get rid of it, keep either LME PubTorr or Mods's.",
+          "uk": "Привіт! Ви встановили плагін LME PubTorr, врахуйте, що якщо активовано Mods's, то в розділі парсерів буде помилка, яка не впливає на роботу. Якщо хочете позбутися - залиште або LME PubTorr, або Mods's.",
+          "zh": "你好！你安装了LME PubTorr插件，请注意，如果启用了Mods's，解析器部分将出现错误，但这不会影响功能。如果你想摆脱它，请保留LME PubTorr或Mods's。"
+        }
+      });
+    }
+    var Lang = {
+      translate: translate
+    };
+
+    var parsersInfo = [{
+      id: 'lampa_app',
+      name: 'Lampa.app',
+      settings: {
+        url: 'lampa.app',
+        key: '',
+        parser_torrent_type: 'jackett'
+      }
+    }, {
+      id: 'jacred_viewbox_dev',
+      name: 'Viewbox',
+      settings: {
+        url: 'jacred.viewbox.dev',
+        key: 'viewbox',
+        parser_torrent_type: 'jackett'
+      }
+    }, {
+      id: 'unknown',
+      name: 'Unknown',
+      settings: {
+        url: '188.119.113.252:9117',
+        key: '1',
+        parser_torrent_type: 'jackett'
+      }
+    }, {
+      id: 'trs_my_to',
+      name: 'Trs.my.to',
+      settings: {
+        url: 'trs.my.to:9118',
+        key: '',
+        parser_torrent_type: 'jackett'
+      }
+    }, {
+      id: 'jacred_my_to',
+      name: 'Jacred.my.to',
+      settings: {
+        url: 'jacred.my.to',
+        key: '',
+        parser_torrent_type: 'jackett'
+      }
+    }, {
+      id: 'jacred',
+      name: 'Jac.red',
+      settings: {
+        url: 'jac.red',
+        key: '',
+        parser_torrent_type: 'jackett'
+      }
+    }, {
+      id: 'JaCred_su',
+      name: 'JacRed.su',
+      settings: {
+        url: 'jacred.su',
+        key: '',
+        parser_torrent_type: 'jackett'
+      }
+    }, {
+      id: 'jac_red_ru',
+      name: 'jac-red.ru',
+      settings: {
+        url: 'jac-red.ru',
+        key: '',
+        parser_torrent_type: 'jackett'
+      }
+    }];
+
+    function _arrayLikeToArray(r, a) {
+      (null == a || a > r.length) && (a = r.length);
+      for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e];
+      return n;
+    }
+    function _arrayWithoutHoles(r) {
+      if (Array.isArray(r)) return _arrayLikeToArray(r);
+    }
+    function _defineProperty(e, r, t) {
+      return (r = _toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
+        value: t,
+        enumerable: !0,
+        configurable: !0,
+        writable: !0
+      }) : e[r] = t, e;
+    }
+    function _iterableToArray(r) {
+      if ("undefined" != typeof Symbol && null != r[Symbol.iterator] || null != r["@@iterator"]) return Array.from(r);
+    }
+    function _nonIterableSpread() {
+      throw new TypeError("Invalid attempt to spread non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
+    }
+    function ownKeys(e, r) {
+      var t = Object.keys(e);
+      if (Object.getOwnPropertySymbols) {
+        var o = Object.getOwnPropertySymbols(e);
+        r && (o = o.filter(function (r) {
+          return Object.getOwnPropertyDescriptor(e, r).enumerable;
+        })), t.push.apply(t, o);
+      }
+      return t;
+    }
+    function _objectSpread2(e) {
+      for (var r = 1; r < arguments.length; r++) {
+        var t = null != arguments[r] ? arguments[r] : {};
+        r % 2 ? ownKeys(Object(t), !0).forEach(function (r) {
+          _defineProperty(e, r, t[r]);
+        }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e, Object.getOwnPropertyDescriptors(t)) : ownKeys(Object(t)).forEach(function (r) {
+          Object.defineProperty(e, r, Object.getOwnPropertyDescriptor(t, r));
+        });
+      }
+      return e;
+    }
+    function _toConsumableArray(r) {
+      return _arrayWithoutHoles(r) || _iterableToArray(r) || _unsupportedIterableToArray(r) || _nonIterableSpread();
+    }
+    function _toPrimitive(t, r) {
+      if ("object" != typeof t || !t) return t;
+      var e = t[Symbol.toPrimitive];
+      if (void 0 !== e) {
+        var i = e.call(t, r || "default");
+        if ("object" != typeof i) return i;
+        throw new TypeError("@@toPrimitive must return a primitive value.");
+      }
+      return ("string" === r ? String : Number)(t);
+    }
+    function _toPropertyKey(t) {
+      var i = _toPrimitive(t, "string");
+      return "symbol" == typeof i ? i : i + "";
+    }
+    function _unsupportedIterableToArray(r, a) {
+      if (r) {
+        if ("string" == typeof r) return _arrayLikeToArray(r, a);
+        var t = {}.toString.call(r).slice(8, -1);
+        return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0;
+      }
+    }
+
+    var STATUS = {
+      ok: 'ok',
+      authError: 'auth_error',
+      networkError: 'network_error',
+      unknown: 'unknown',
+      checking: 'checking'
+    };
+    var cache = {
+      data: {},
+      TTL: 10 * 60 * 1000,
+      get: function get(key) {
+        var cached = this.data[key];
+        if (cached && Date.now() < cached.expiresAt) return cached;
+        return null;
+      },
+      set: function set(key, value) {
+        this.data[key] = _objectSpread2(_objectSpread2({}, value), {}, {
+          expiresAt: Date.now() + this.TTL
+        });
+      }
+    };
+    function getProtocol() {
+      if (Lampa.Utils && typeof Lampa.Utils.protocol === 'function') return Lampa.Utils.protocol();
+      return location.protocol === 'https:' ? 'https://' : 'http://';
+    }
+    function createHealthCheckUrl(parser) {
+      if (!parser || !parser.settings || !parser.settings.url) return null;
+      var settings = parser.settings;
+      var parserType = settings.parser_torrent_type || 'jackett';
+      var hasProtocol = /^https?:\/\//.test(settings.url);
+      var protocol = hasProtocol ? '' : getProtocol();
+      var apiKey = '';
+      if (parserType === 'prowlarr') apiKey = settings.key || '';else if (settings.url === 'spawn.pp.ua:59117') apiKey = '2';else apiKey = settings.key || '';
+      var basePath = parserType === 'prowlarr' ? '/api/v1/health' : '/api/v2.0/indexers/status:healthy/results';
+      return "".concat(protocol).concat(settings.url).concat(basePath, "?apikey=").concat(apiKey);
+    }
+    function cacheKey(parserId, url) {
+      return "".concat(parserId, "::").concat(url);
+    }
+    function statusFromXhr(xhr) {
+      if (!xhr) return STATUS.networkError;
+      if (xhr.status === 200) return STATUS.ok;
+      if (xhr.status === 401) return STATUS.authError;
+      return STATUS.networkError;
+    }
+    function checkAlive(parsers) {
+      if (!Array.isArray(parsers) || !parsers.length) return Promise.resolve({});
+      var results = {};
+      var requests = parsers.map(function (parser) {
+        return new Promise(function (resolve) {
+          var url = createHealthCheckUrl(parser);
+          var parserId = parser.id || parser.name || 'unknown';
+          if (!url) {
+            results[parserId] = STATUS.unknown;
+            resolve();
+            return;
+          }
+          var key = cacheKey(parserId, url);
+          var cached = cache.get(key);
+          if (cached) {
+            results[parserId] = cached.status;
+            resolve();
+            return;
+          }
+          $.ajax({
+            url: url,
+            method: 'GET',
+            timeout: 5000,
+            success: function success(response, textStatus, xhr) {
+              var status = statusFromXhr(xhr);
+              if (xhr.status === 200 || xhr.status === 401) {
+                cache.set(key, {
+                  status: status
+                });
+              }
+              results[parserId] = status;
+              resolve();
+            },
+            error: function error(xhr) {
+              results[parserId] = statusFromXhr(xhr);
+              resolve();
+            }
+          });
+        });
+      });
+      return Promise.allSettled(requests).then(function () {
+        return results;
+      });
+    }
+
+    var STORAGE_KEY = 'lme_url_two';
+    var NO_PARSER_ID = 'no_parser';
+    function getSelectedParserId() {
+      return Lampa.Storage.get(STORAGE_KEY, NO_PARSER_ID);
+    }
+    function getParserById(parserId) {
+      return parsersInfo.find(function (parser) {
+        return parser.id === parserId;
+      });
+    }
+    function applySelectedParser() {
+      var parserId = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : getSelectedParserId();
+      var selectedParser = getParserById(parserId);
+      if (!selectedParser || !selectedParser.settings) {
+        if (parserId !== NO_PARSER_ID) console.warn('PubTorr', 'parser not found', parserId);
+        return false;
+      }
+      var settings = selectedParser.settings;
+      var parserType = settings.parser_torrent_type || 'jackett';
+      Lampa.Storage.set(parserType === 'prowlarr' ? 'prowlarr_url' : 'jackett_url', settings.url);
+      Lampa.Storage.set(parserType === 'prowlarr' ? 'prowlarr_key' : 'jackett_key', settings.key || '');
+      Lampa.Storage.set('parser_torrent_type', parserType);
+      return true;
+    }
+
+    var HEALTH_KEY$1 = 'lme_parser_health';
+    var STATUS_CLASS = _defineProperty(_defineProperty(_defineProperty(_defineProperty(_defineProperty({}, STATUS.ok, 'status-ok'), STATUS.authError, 'status-auth-error'), STATUS.networkError, 'status-network-error'), STATUS.unknown, 'status-unknown'), STATUS.checking, 'status-checking');
+    function statusLabel(status) {
+      switch (status) {
+        case STATUS.ok:
+          return Lampa.Lang.translate('lme_parser_status_ok');
+        case STATUS.authError:
+          return Lampa.Lang.translate('lme_parser_status_auth');
+        case STATUS.networkError:
+          return Lampa.Lang.translate('lme_parser_status_network');
+        case STATUS.checking:
+          return Lampa.Lang.translate('lme_parser_status_checking');
+        default:
+          return Lampa.Lang.translate('lme_parser_status_unknown');
+      }
+    }
+    function applyStatus(item, status) {
+      var classes = Object.values(STATUS_CLASS).join(' ');
+      item.removeClass(classes);
+      item.addClass(STATUS_CLASS[status] || STATUS_CLASS[STATUS.unknown]);
+      item.find('.pubtorr-parser-modal__status').text(statusLabel(status));
+    }
+    function applySelection(list, selectedId) {
+      list.find('.pubtorr-parser-modal__item').removeClass('is-selected');
+      list.find("[data-parser-id=\"".concat(selectedId, "\"]")).addClass('is-selected');
+    }
+    function buildItem(parser) {
+      var item = $("<div class=\"pubtorr-parser-modal__item selector status-unknown\" data-parser-id=\"".concat(parser.id, "\">\n        <div class=\"pubtorr-parser-modal__info\">\n            <div class=\"pubtorr-parser-modal__name\">").concat(parser.name, "</div>\n        </div>\n        <div class=\"pubtorr-parser-modal__status\"></div>\n    </div>"));
+      applyStatus(item, STATUS.unknown);
+      return item;
+    }
+    function updateCurrentLabel(wrapper, selectedId, parsers) {
+      var current = parsers.find(function (parser) {
+        return parser.id === selectedId;
+      });
+      var label = current ? current.name : Lampa.Lang.translate('lme_parser_none');
+      wrapper.find('.pubtorr-parser-modal__current-value').text(label);
+    }
+    function updateSettingsSelectedLabel(selectedId, parsers) {
+      var current = parsers.find(function (parser) {
+        return parser.id === selectedId;
+      });
+      var label = current ? current.name : Lampa.Lang.translate('lme_parser_none');
+      var text = "".concat(Lampa.Lang.translate('lme_parser_selected'), ": ").concat(label);
+      $('.pubtorr-parser-selected').text(text);
+    }
+    function openParserModal() {
+      var parsers = [{
+        id: NO_PARSER_ID,
+        name: Lampa.Lang.translate('lme_parser_none')
+      }].concat(_toConsumableArray(parsersInfo));
+      var selectedId = getSelectedParserId();
+      var modal = $("<div class=\"pubtorr-parser-modal\">\n        <div class=\"pubtorr-parser-modal__head\">\n            <div class=\"pubtorr-parser-modal__current\">\n                <div class=\"pubtorr-parser-modal__current-label\">".concat(Lampa.Lang.translate('lme_parser_current'), "</div>\n                <div class=\"pubtorr-parser-modal__current-value\"></div>\n            </div>\n            <div class=\"pubtorr-parser-modal__actions\">\n                <div class=\"pubtorr-parser-modal__action selector\">").concat(Lampa.Lang.translate('lme_parser_refresh'), "</div>\n            </div>\n        </div>\n        <div class=\"pubtorr-parser-modal__list\"></div>\n        <div class=\"pubtorr-parser-modal__legend\">\n            <div class=\"pubtorr-parser-modal__legend-item status-ok\">").concat(Lampa.Lang.translate('lme_parser_status_ok'), "</div>\n            <div class=\"pubtorr-parser-modal__legend-item status-auth-error\">").concat(Lampa.Lang.translate('lme_parser_status_auth'), "</div>\n            <div class=\"pubtorr-parser-modal__legend-item status-network-error\">").concat(Lampa.Lang.translate('lme_parser_status_network'), "</div>\n            <div class=\"pubtorr-parser-modal__legend-item status-unknown\">").concat(Lampa.Lang.translate('lme_parser_status_unknown'), "</div>\n        </div>\n    </div>"));
+      var list = modal.find('.pubtorr-parser-modal__list');
+      var refreshAction = modal.find('.pubtorr-parser-modal__action');
+      var healthEnabled = Lampa.Storage.get(HEALTH_KEY$1, true);
+      parsers.forEach(function (parser) {
+        var item = buildItem(parser);
+        item.on('hover:enter', function () {
+          Lampa.Storage.set(STORAGE_KEY, parser.id);
+          applySelection(list, parser.id);
+          updateCurrentLabel(modal, parser.id, parsers);
+          updateSettingsSelectedLabel(parser.id, parsers);
+          applySelectedParser(parser.id);
+        });
+        list.append(item);
+      });
+      applySelection(list, selectedId);
+      updateCurrentLabel(modal, selectedId, parsers);
+      updateSettingsSelectedLabel(selectedId, parsers);
+      var actionableItems = list.find('.pubtorr-parser-modal__item').first();
+      Lampa.Modal.open({
+        title: Lampa.Lang.translate('lme_parser'),
+        html: modal,
+        size: 'medium',
+        scroll_to_center: true,
+        select: actionableItems,
+        onBack: function onBack() {
+          Lampa.Modal.close();
+          Lampa.Controller.toggle('settings_component');
+        }
+      });
+      if (!healthEnabled) {
+        refreshAction.addClass('hide');
+        modal.find('.pubtorr-parser-modal__legend').addClass('hide');
+        return;
+      }
+      var parserItems = list.find('.pubtorr-parser-modal__item').not("[data-parser-id=\"".concat(NO_PARSER_ID, "\"]"));
+      parserItems.each(function () {
+        applyStatus($(this), STATUS.checking);
+      });
+      var runChecks = function runChecks() {
+        parserItems.each(function () {
+          applyStatus($(this), STATUS.checking);
+        });
+        checkAlive(parsersInfo).then(function (statusMap) {
+          parserItems.each(function () {
+            var item = $(this);
+            var parserId = item.data('parserId');
+            var status = statusMap[parserId] || STATUS.unknown;
+            applyStatus(item, status);
+          });
+        });
+      };
+      refreshAction.on('hover:enter', function () {
+        runChecks();
+      });
+      runChecks();
+    }
+
+    var HEALTH_KEY = 'lme_parser_health';
+    function parserSetting() {
+      Lampa.SettingsApi.addParam({
+        component: 'parser',
+        param: {
+          name: 'lme_parser_manage',
+          type: 'button'
+        },
+        field: {
+          name: Lampa.Lang.translate('lme_parser'),
+          description: "".concat(Lampa.Lang.translate('lme_parser_description'), " ").concat(parsersInfo.length, "<div class=\"pubtorr-parser-selected\"></div>")
+        },
+        onChange: function onChange() {
+          openParserModal();
+        },
+        onRender: function onRender(item) {
+          var selectedId = Lampa.Storage.get('lme_url_two', 'no_parser');
+          var current = parsersInfo.find(function (parser) {
+            return parser.id === selectedId;
+          });
+          var label = current ? current.name : Lampa.Lang.translate('lme_parser_none');
+          item.find('.pubtorr-parser-selected').text("".concat(Lampa.Lang.translate('lme_parser_selected'), ": ").concat(label));
+          setTimeout(function () {
+            var parserUse = $('div[data-name="parser_use"]').first();
+            if (parserUse.length) item.insertAfter(parserUse);
+            if (Lampa.Storage.field('parser_use')) item.show();else item.hide();
+          });
+        }
+      });
+      Lampa.SettingsApi.addParam({
+        component: 'parser',
+        param: {
+          name: HEALTH_KEY,
+          type: 'trigger',
+          "default": true
+        },
+        field: {
+          name: Lampa.Lang.translate('lme_parser_health')
+        },
+        onRender: function onRender(item) {
+          setTimeout(function () {
+            var manage = $('div[data-name="lme_parser_manage"]').first();
+            if (manage.length) item.insertAfter(manage);
+            if (Lampa.Storage.field('parser_use')) item.show();else item.hide();
+          });
+        }
+      });
+    }
+    var Parser = {
+      parserSetting: parserSetting
+    };
+
+    Lampa.Platform.tv();
+    function add() {
+      Lang.translate();
+      Lampa.Template.add('pubtorr_style', "\n        <style>\n            .pubtorr-parser-modal{--pubtorr-status-ok:#19c37d;--pubtorr-status-auth:#ff4d4f;--pubtorr-status-network:#ff4d4f;--pubtorr-status-unknown:#8c8c8c;--pubtorr-status-checking:#f5a623;--pubtorr-selected-border:#fff;display:-webkit-box;display:-webkit-flex;display:-ms-flexbox;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;-ms-flex-direction:column;flex-direction:column;gap:1em}.pubtorr-parser-modal__head{display:-webkit-box;display:-webkit-flex;display:-ms-flexbox;display:flex;-webkit-box-align:center;-webkit-align-items:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-webkit-justify-content:space-between;-ms-flex-pack:justify;justify-content:space-between;gap:1em}.pubtorr-parser-modal__current-label{font-size:.9em;opacity:.7}.pubtorr-parser-modal__current-value{font-size:1.1em}.pubtorr-parser-modal__action{padding:.5em .9em;-webkit-border-radius:.6em;border-radius:.6em;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2)}.pubtorr-parser-modal__action.focus{border-color:var(--pubtorr-selected-border)}.pubtorr-parser-modal__list{display:-webkit-box;display:-webkit-flex;display:-ms-flexbox;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;-ms-flex-direction:column;flex-direction:column;gap:.6em}.pubtorr-parser-modal__item{position:relative;display:-webkit-box;display:-webkit-flex;display:-ms-flexbox;display:flex;-webkit-box-align:center;-webkit-align-items:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-webkit-justify-content:space-between;-ms-flex-pack:justify;justify-content:space-between;gap:1em;padding:.8em 1em .8em 1.8em;-webkit-border-radius:.7em;border-radius:.7em;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08)}.pubtorr-parser-modal__item::before{content:'';position:absolute;left:.8em;top:50%;width:.55em;height:.55em;-webkit-border-radius:50%;border-radius:50%;background:var(--pubtorr-status-color,var(--pubtorr-status-unknown));-webkit-transform:translateY(-50%);-ms-transform:translateY(-50%);transform:translateY(-50%);-webkit-box-shadow:0 0 .6em rgba(0,0,0,0.3);box-shadow:0 0 .6em rgba(0,0,0,0.3)}.pubtorr-parser-modal__item.is-selected,.pubtorr-parser-modal__item.focus{border-color:var(--pubtorr-selected-border)}.pubtorr-parser-modal__info{display:-webkit-box;display:-webkit-flex;display:-ms-flexbox;display:flex;-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;-ms-flex-direction:column;flex-direction:column;gap:.25em;min-width:0}.pubtorr-parser-modal__name{font-size:1em}.pubtorr-parser-modal__status{font-size:.8em;opacity:.7;text-align:right;-webkit-align-self:center;-ms-flex-item-align:center;align-self:center}.pubtorr-parser-modal__legend{display:-webkit-box;display:-webkit-flex;display:-ms-flexbox;display:flex;-webkit-flex-wrap:wrap;-ms-flex-wrap:wrap;flex-wrap:wrap;gap:.8em 1.2em;font-size:.85em;opacity:.7}.pubtorr-parser-modal__legend-item{position:relative;padding-left:1.2em}.pubtorr-parser-modal__legend-item::before{content:'';position:absolute;left:0;top:.55em;width:.5em;height:.5em;-webkit-border-radius:50%;border-radius:50%;background:var(--pubtorr-status-color,var(--pubtorr-status-unknown))}.pubtorr-parser-modal__item.status-ok,.pubtorr-parser-modal__legend-item.status-ok{--pubtorr-status-color:var(--pubtorr-status-ok)}.pubtorr-parser-modal__item.status-auth-error,.pubtorr-parser-modal__legend-item.status-auth-error{--pubtorr-status-color:var(--pubtorr-status-auth)}.pubtorr-parser-modal__item.status-network-error,.pubtorr-parser-modal__legend-item.status-network-error{--pubtorr-status-color:var(--pubtorr-status-network)}.pubtorr-parser-modal__item.status-unknown,.pubtorr-parser-modal__legend-item.status-unknown{--pubtorr-status-color:var(--pubtorr-status-unknown)}.pubtorr-parser-modal__item.status-checking{--pubtorr-status-color:var(--pubtorr-status-checking)}@media(max-width:600px){.pubtorr-parser-modal__head{-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;-ms-flex-direction:column;flex-direction:column;-webkit-box-align:start;-webkit-align-items:flex-start;-ms-flex-align:start;align-items:flex-start}.pubtorr-parser-modal__item{-webkit-box-orient:vertical;-webkit-box-direction:normal;-webkit-flex-direction:column;-ms-flex-direction:column;flex-direction:column;-webkit-box-align:start;-webkit-align-items:flex-start;-ms-flex-align:start;align-items:flex-start}.pubtorr-parser-modal__status{text-align:left}}\n        </style>\n    ");
+      $('body').append(Lampa.Template.get('pubtorr_style', {}, true));
+      Parser.parserSetting();
+    }
+    function startPlugin() {
+      window.plugin_lmepublictorr_ready = true;
+      if (window.appready) add();else {
+        Lampa.Listener.follow('app', function (e) {
+          if (e.type === 'ready') add();
+        });
+      }
+    }
+    if (!window.plugin_lmepublictorr_ready) startPlugin();
+
 })();
